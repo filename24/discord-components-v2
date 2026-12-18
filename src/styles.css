@@ -405,6 +405,7 @@ kbd {
 }
 .discord-button:hover { filter: brightness(1.08); }
 .discord-button:active { transform: translateY(1px); }
+.discord-button-emoji { width: 16px; height: 16px; object-fit: contain; }
 .discord-button.style-2 { background: var(--color-preview-secondary); }
 .discord-button.style-3 { background: var(--color-preview-positive); }
 .discord-button.style-4 { background: var(--color-preview-negative); }
@@ -423,24 +424,35 @@ kbd {
   font-size: 12px;
 }
 .discord-component.select-component { width: min(100%, 320px); }
-.discord-select { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+.discord-component.select-component { position: relative; }
+.discord-select { width: 100%; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
 .discord-select::after { content: "⌄"; color: var(--color-preview-muted); }
+.discord-select-options { position: absolute; z-index: 4; top: calc(100% + 4px); left: 0; width: 100%; max-height: 220px; padding: 4px; display: grid; overflow: auto; border: var(--rule-hair) solid var(--color-preview-rule); border-radius: 7px; background: var(--color-preview-raised); box-shadow: 0 8px 20px #0005; }
+.discord-select-options[hidden] { display: none; }
+.discord-select-option { min-height: 30px; padding: 5px 7px; display: flex; align-items: center; gap: 7px; border-radius: 4px; color: var(--color-preview-ink); font-size: 12px; }
+.discord-select-option-text { min-width: 0; display: grid; gap: 2px; }
+.discord-select-option-text small, .discord-option-description { color: var(--color-preview-muted); font-size: 10px; }
 .discord-input::placeholder { color: var(--color-preview-muted); }
 .discord-file-upload { display: flex; gap: var(--space-sm); align-items: center; color: var(--color-preview-muted); }
 .discord-file-upload strong { color: var(--color-preview-link); font-weight: 500; }
-.discord-checkbox, .discord-radio { display: flex; gap: 8px; align-items: center; min-height: 30px; color: var(--color-preview-ink); font-size: 12px; }
+.discord-checkbox, .discord-radio { display: flex; gap: 8px; align-items: center; min-height: 30px; color: var(--color-preview-ink); font-size: 12px; cursor: pointer; }
 .discord-checkmark { width: 16px; height: 16px; display: grid; place-items: center; border: var(--rule-hair) solid var(--color-preview-muted); border-radius: 4px; color: var(--color-preview-ink); background: var(--color-preview-primary); font-size: 11px; }
 .discord-radio .discord-checkmark { border-radius: 50%; }
 .discord-options { display: flex; flex-direction: column; gap: 6px; }
 .media-thumbnail { width: 48px; height: 48px; aspect-ratio: 1; object-fit: cover; object-position: center; border-radius: 6px; background: var(--color-preview-raised); }
-.media-thumbnail-small { width: 64px; height: 64px; aspect-ratio: 1; border-radius: 8px; object-fit: cover; object-position: center; }
+.media-thumbnail-size-0, .media-thumbnail-size-1 { width: 128px; height: 128px; }
+.media-thumbnail-size-2, .media-thumbnail-size-3 { width: 96px; height: 96px; }
+.media-thumbnail-size-4 { width: 64px; height: 64px; border-radius: 8px; }
 .media-thumbnail-error { width: 48px; height: 48px; }
+.media-spoiler { filter: blur(12px); cursor: pointer; }
 .media-frame { position: relative; width: fit-content; max-width: 100%; overflow: clip; border-radius: 4px; background: var(--color-preview-raised); }
 .media-frame img { display: block; max-width: 100%; max-height: 300px; object-fit: contain; }
 .media-caption { margin-top: 4px; color: var(--color-preview-muted); font-size: 10px; line-height: 1.35; }
 .media-error { width: 160px; height: 100px; display: grid; place-items: center; color: var(--color-preview-muted); background: var(--color-preview-raised); font-size: 12px; }
 .gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--space-2xs); overflow: clip; border-radius: 4px; }
-.gallery-grid img { width: 100%; height: 115px; object-fit: cover; background: var(--color-preview-raised); }
+.gallery-grid img, .gallery-grid video { width: 100%; height: 115px; object-fit: cover; background: var(--color-preview-raised); }
+.gallery-audio, .gallery-file { min-width: 0; min-height: 48px; padding: 8px; align-self: center; display: grid; align-content: center; color: var(--color-preview-ink); background: var(--color-preview-raised); font-size: 11px; }
+.gallery-audio { width: 100%; }
 .file-card { width: min(100%, 320px); padding: 8px; display: flex; gap: 8px; align-items: center; border: var(--rule-hair) solid var(--color-preview-rule); border-radius: 7px; color: var(--color-preview-ink); background: var(--color-preview-raised); }
 .file-icon { width: 32px; height: 36px; display: grid; place-items: center; border-radius: 4px; color: var(--color-cool); background: var(--color-cool-soft); }
 .file-details { min-width: 0; }

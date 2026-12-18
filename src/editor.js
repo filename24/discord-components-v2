@@ -1,6 +1,6 @@
 import { COMPONENTS, MODAL_ONLY_TYPES, MODAL_TYPES, STARTER, STARTER_MODAL, defaultComponent, prepareForRoot, svgIcon, typeLabel, uid } from "./lib/catalog.js";
 import { highlightCode, serializePayload } from "./lib/code.js";
-import { clean, countComponents, findNode as findComponentNode, hydrate as hydrateComponents, validateComponents } from "./lib/component-tree.js";
+import { clean, countComponents, findNode as findComponentNode, hydrate as hydrateComponents, validateComponents, validateModalMetadata } from "./lib/component-tree.js";
 import { loadMessage, loadModal, loadModalMetadata, saveDraft } from "./lib/draft-storage.js";
 import { escapeHtml, markdownText } from "./lib/markdown.js";
 import { decodeShareState, encodeShareState } from "./lib/share-state.js";
@@ -138,7 +138,7 @@ function addComponent(type, targetId = selectedId) {
       showToast(`${typeLabel(type)} added`);
       return;
     } else {
-      const wrapper = { id: uid(), type: 18, label: type === 4 ? item.label : typeLabel(type), component: item };
+      const wrapper = { id: uid(), type: 18, label: item.label || typeLabel(type), component: item };
       if (item.type === 4) delete item.label;
       item = wrapper;
     }
@@ -168,7 +168,7 @@ function addComponent(type, targetId = selectedId) {
     const rowChildren = row?.components || [];
     const rowCanAccept = row && (
       (selectTypes.has(item.type) && rowChildren.length === 0)
-      || (item.type === 2 && rowChildren.length < 5 && rowChildren.every((child) => child.type === 2))
+      || ([2, 25].includes(item.type) && rowChildren.length < 5 && rowChildren.every((child) => [2, 25].includes(child.type)))
       || (item.type === 25 && rowChildren.length === 0)
     );
     if (rowTypes.has(item.type) && rowCanAccept) {
@@ -188,7 +188,7 @@ function addComponent(type, targetId = selectedId) {
       showToast(`${typeLabel(type)} added`);
       return;
     }
-    if (section && [2, 11].includes(item.type)) {
+    if (section && [2, 11, 25].includes(item.type)) {
       section.accessory = item;
       selectedId = item.id;
       refresh();
@@ -205,7 +205,7 @@ function addComponent(type, targetId = selectedId) {
     }
 
     const container = selected?.node.type === 17 ? selected.node : selected?.parent?.type === 17 ? selected.parent : null;
-    const containerTypes = new Set([1, 9, 10, 12, 13, 14, 17, 24]);
+    const containerTypes = new Set([1, 9, 10, 12, 13, 14, 24]);
     if (container && containerTypes.has(item.type)) {
       container.components ||= [];
       container.components.push(item);
@@ -216,7 +216,7 @@ function addComponent(type, targetId = selectedId) {
     }
 
     const collapsible = selected?.node.type === 24 ? selected.node : selected?.parent?.type === 24 ? selected.parent : null;
-    const collapsibleTypes = new Set([1, 9, 10, 12, 13, 14, 17, 24]);
+    const collapsibleTypes = new Set([1, 9, 10, 12, 13, 14]);
     if (collapsible && collapsibleTypes.has(item.type)) {
       collapsible.items ||= [{ label: "More details", components: [] }];
       const contents = selected?.parent?.type === 24 && selected.node.type !== 24
@@ -249,6 +249,64 @@ function renderImage(url, alt, className = "media-thumbnail") {
     img.replaceWith(fallback);
   }, { once: true });
   return img;
+}
+
+function renderGalleryMedia(item) {
+  const media = item.media || {};
+  const url = media.url || "";
+  const path = (() => {
+    try { return new URL(url, window.location.href).pathname.toLowerCase(); } catch { return ""; }
+  })();
+  const contentType = media.content_type || "";
+  let element;
+  if (contentType.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(path)) {
+    element = document.createElement("video");
+    element.className = "gallery-media";
+    element.controls = true;
+    element.src = url;
+  } else if (contentType.startsWith("audio/") || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(path)) {
+    element = document.createElement("audio");
+    element.className = "gallery-audio";
+    element.controls = true;
+    element.src = url;
+  } else if (contentType.startsWith("image/") || /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(path)
+    || (!contentType && !/\.[a-z0-9]+$/i.test(path))) {
+    element = renderImage(url, item.description, "");
+  } else {
+    element = document.createElement("div");
+    element.className = "gallery-file";
+    element.textContent = fileNameFromUrl(url) || contentType || "Media";
+  }
+  if (item.spoiler) {
+    element.classList.add("media-spoiler");
+    makeSpoilerReveal(element);
+  }
+  return element;
+}
+
+function renderEmoji(parent, emoji) {
+  if (!emoji?.id && !emoji?.name) return;
+  if (emoji.id) {
+    const image = document.createElement("img");
+    image.className = "discord-button-emoji";
+    image.alt = emoji.name || "Emoji";
+    image.src = `https://cdn.discordapp.com/emojis/${encodeURIComponent(emoji.id)}.${emoji.animated ? "gif" : "webp"}?size=32&quality=lossless`;
+    image.addEventListener("error", () => {
+      if (emoji.name) image.replaceWith(document.createTextNode(`${emoji.name} `));
+      else image.remove();
+    }, { once: true });
+    parent.prepend(image);
+  } else {
+    parent.prepend(document.createTextNode(`${emoji.name} `));
+  }
+}
+
+function makeSpoilerReveal(image) {
+  image.title = "Spoiler (click to reveal)";
+  image.addEventListener("click", (event) => {
+    event.stopPropagation();
+    image.classList.remove("media-spoiler");
+  }, { once: true });
 }
 
 function renderNode(node) {
@@ -330,10 +388,11 @@ function renderNode(node) {
       break;
     }
     case 2: {
-      const button = control("button", `discord-button style-${node.style || 1}${node.style === 5 ? " small" : ""}`, node.label || "Button");
+      const premium = node.style === 6;
+      const button = control("button", `discord-button style-${node.style || 1}${node.style === 5 ? " small" : ""}`, premium ? `Purchase${node.sku_id ? ` · ${node.sku_id}` : ""}` : (node.label || "Button"));
       button.type = "button";
       button.disabled = Boolean(node.disabled);
-      if (node.style === 5 && node.emoji?.name) button.prepend(document.createTextNode(`${node.emoji.name} `));
+      if (!premium) renderEmoji(button, node.emoji);
       wrapper.append(button);
       break;
     }
@@ -344,19 +403,75 @@ function renderNode(node) {
     case 8: {
       wrapper.classList.add("select-component");
       const placeholder = node.placeholder || (node.type === 3 ? "Select an option" : `Select ${typeLabel(node.type).replace(" Select", "").toLowerCase()}`);
-      const select = control("div", "discord-select", placeholder);
-      if (node.type === 3 && Array.isArray(node.options) && node.options.length) {
-        select.title = node.options.map((option) => option.label).join(", ");
+      const select = control("button", "discord-select", placeholder);
+      select.type = "button";
+      select.disabled = Boolean(node.disabled);
+      select.setAttribute("aria-expanded", "false");
+      const selectedOptions = node.type === 3 ? (node.options || []).filter((option) => option.default) : [];
+      if (selectedOptions.length) select.textContent = selectedOptions.map((option) => option.label).join(", ");
+      const optionMenu = control("div", "discord-select-options");
+      optionMenu.hidden = true;
+      if (node.type === 3) {
+        for (const option of node.options || []) {
+          const optionRow = control("div", "discord-select-option");
+          optionRow.setAttribute("role", "option");
+          optionRow.setAttribute("aria-selected", String(Boolean(option.default)));
+          optionRow.tabIndex = 0;
+          renderEmoji(optionRow, option.emoji);
+          const optionText = control("span", "discord-select-option-text");
+          optionText.append(control("strong", "", option.label || "Option"));
+          if (option.description) optionText.append(control("small", "", option.description));
+          optionRow.append(optionText);
+          const choose = (event) => {
+            event.stopPropagation();
+            const multiple = Number(node.max_values ?? 1) > 1;
+            if (multiple) option.default = !option.default;
+            else {
+              for (const item of node.options) item.default = item === option;
+            }
+            if ((node.options || []).filter((item) => item.default).length > Number(node.max_values ?? 1)) {
+              option.default = false;
+            }
+            commitPreviewEdit(node);
+          };
+          optionRow.addEventListener("click", choose);
+          optionRow.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              choose(event);
+            }
+          });
+          optionMenu.append(optionRow);
+        }
+      } else {
+        optionMenu.append(control("div", "discord-select-option", `Select ${typeLabel(node.type).replace(" Select", "").toLowerCase()}`));
       }
-      wrapper.append(select);
+      select.addEventListener("click", (event) => {
+        event.stopPropagation();
+        selectedId = node.id;
+        updateSelectionStyles();
+        renderProperties();
+        optionMenu.hidden = !optionMenu.hidden;
+        select.setAttribute("aria-expanded", String(!optionMenu.hidden));
+      });
+      wrapper.append(select, optionMenu);
       break;
     }
     case 4: {
       const input = document.createElement(node.style === 2 ? "textarea" : "input");
       input.className = "discord-input";
-      input.placeholder = node.placeholder || node.label || "Type something...";
-      if (input.tagName === "INPUT") input.type = node.style === 2 ? "text" : "text";
+      input.placeholder = node.placeholder || "Type something...";
+      input.value = node.value || "";
+      input.required = Boolean(node.required);
       input.disabled = Boolean(node.disabled);
+      if (node.min_length !== undefined) input.minLength = Number(node.min_length);
+      if (node.max_length !== undefined) input.maxLength = Number(node.max_length);
+      input.addEventListener("input", () => {
+        if (input.value) node.value = input.value;
+        else delete node.value;
+        renderCode();
+        save();
+      });
       wrapper.append(input);
       break;
     }
@@ -417,15 +532,20 @@ function renderNode(node) {
       break;
     }
     case 11: {
-      const image = renderImage(node.media?.url, node.description, "media-thumbnail");
+      const sizeClass = `media-thumbnail-size-${node.size ?? 0}`;
+      const image = renderImage(node.media?.url, node.description, `media-thumbnail ${sizeClass}`);
       image.title = node.description || "";
+      if (node.spoiler) {
+        image.classList.add("media-spoiler");
+        makeSpoilerReveal(image);
+      }
       wrapper.append(image);
       if (node.description) wrapper.append(control("div", "media-caption", node.description));
       break;
     }
     case 12: {
       const gallery = control("div", "gallery-grid");
-      for (const item of node.items || []) gallery.append(renderImage(item.media?.url, item.description, ""));
+      for (const item of node.items || []) gallery.append(renderGalleryMedia(item));
       wrapper.append(gallery);
       break;
     }
@@ -463,6 +583,8 @@ function renderNode(node) {
     case 19: {
       const upload = control("div", "discord-file-upload");
       upload.innerHTML = `<span>${svgIcon("upload")}</span><span><strong>Choose files</strong> or drop them here</span>`;
+      const types = (node.file_types || []).join(", ");
+      if (types) upload.title = `Accepted file types: ${types}`;
       wrapper.append(upload);
       break;
     }
@@ -471,8 +593,30 @@ function renderNode(node) {
       const options = control("div", "discord-options");
       for (const [index, option] of (node.options || []).entries()) {
         const row = control("div", node.type === 21 ? "discord-radio" : "discord-checkbox");
-        row.append(control("span", "discord-checkmark", node.type === 21 ? (index === 0 ? "●" : "") : (option.default ? "✓" : "")));
-        row.append(document.createTextNode(option.label || `Option ${index + 1}`));
+        row.setAttribute("role", node.type === 21 ? "radio" : "checkbox");
+        row.setAttribute("aria-checked", String(Boolean(option.default)));
+        row.tabIndex = 0;
+        row.append(control("span", "discord-checkmark", option.default ? (node.type === 21 ? "●" : "✓") : ""));
+        const text = control("span", "discord-option-text");
+        text.append(document.createTextNode(option.label || `Option ${index + 1}`));
+        if (option.description) text.append(control("small", "discord-option-description", option.description));
+        row.append(text);
+        const toggle = (event) => {
+          event.stopPropagation();
+          if (node.type === 21) {
+            for (const item of node.options) item.default = item === option;
+          } else {
+            option.default = !option.default;
+          }
+          commitPreviewEdit(node);
+        };
+        row.addEventListener("click", toggle);
+        row.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            toggle(event);
+          }
+        });
         options.append(row);
       }
       wrapper.append(options);
@@ -481,7 +625,22 @@ function renderNode(node) {
     case 23: {
       const row = control("div", "discord-checkbox");
       row.append(control("span", "discord-checkmark", node.default ? "✓" : ""));
-      row.append(document.createTextNode(node.label || "Checkbox"));
+      row.setAttribute("aria-label", "Checkbox input");
+      row.setAttribute("role", "checkbox");
+      row.setAttribute("aria-checked", String(Boolean(node.default)));
+      row.tabIndex = 0;
+      const toggle = (event) => {
+        event.stopPropagation();
+        node.default = !node.default;
+        commitPreviewEdit(node);
+      };
+      row.addEventListener("click", toggle);
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          toggle(event);
+        }
+      });
       wrapper.append(row);
       break;
     }
@@ -528,6 +687,7 @@ function renderNode(node) {
     case 26: {
       const action = control("button", `overflow-action${node.style === 2 ? " danger" : ""}`, node.label || "Action");
       action.type = "button";
+      renderEmoji(action, node.emoji);
       if (node.description) action.append(control("span", "overflow-action-description", node.description));
       action.disabled = Boolean(node.disabled);
       wrapper.append(action);
@@ -553,12 +713,22 @@ function renderNode(node) {
   return wrapper;
 }
 
+function commitPreviewEdit(node) {
+  selectedId = node.id;
+  renderCode();
+  save();
+  const preview = document.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+  if (preview) preview.replaceWith(renderNode(node));
+  renderProperties();
+  updateSelectionStyles();
+}
+
 function fileNameFromUrl(url = "") {
   try { return decodeURIComponent(new URL(url).pathname.split("/").pop() || ""); } catch { return ""; }
 }
 
 function renderCanvas() {
-  validationIssues = validateComponents(activeComponents());
+  validationIssues = validateComponents(activeComponents(), "components", currentMode);
   const canvas = document.getElementById("component-canvas");
   const empty = document.getElementById("empty-message");
   const messagePreview = document.querySelector(".discord-message");
@@ -645,7 +815,7 @@ function fieldInput(label, key, value, { type = "text", options, hint, multiline
     const picker = document.createElement("input");
     picker.className = "property-color";
     picker.type = "color";
-    picker.value = value ? `#${Number(value).toString(16).padStart(6, "0").slice(-6)}` : "#5865f2";
+    picker.value = value !== undefined && value !== null ? `#${Number(value).toString(16).padStart(6, "0").slice(-6)}` : "#5865f2";
     const text = document.createElement("input");
     text.className = "property-input";
     text.value = picker.value.toUpperCase();
@@ -674,15 +844,72 @@ function fieldInput(label, key, value, { type = "text", options, hint, multiline
   return field;
 }
 
+function buttonEmojiField(node, key, label) {
+  const field = document.createElement("label");
+  field.className = "property-field";
+  const heading = document.createElement("span");
+  heading.className = "property-label";
+  heading.textContent = label;
+  const input = document.createElement("input");
+  input.className = "property-input";
+  input.type = "text";
+  input.value = node.emoji?.[key] ?? "";
+  input.addEventListener("input", () => {
+    const emoji = { ...(node.emoji || {}) };
+    if (input.value) emoji[key] = input.value;
+    else delete emoji[key];
+    if (Object.keys(emoji).length) node.emoji = emoji;
+    else delete node.emoji;
+    renderCode();
+    save();
+    const preview = document.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
+    if (preview) preview.replaceWith(renderNode(node));
+    updateSelectionStyles();
+  });
+  field.append(heading, input);
+  return field;
+}
+
 function updateNodeValue(node, key, value, fullRefresh = true) {
   if (!node) return;
+  if (key === "style" && node.type === 2) {
+    if (value === 6) {
+      delete node.label;
+      delete node.custom_id;
+      delete node.url;
+      delete node.emoji;
+    } else {
+      delete node.sku_id;
+      if (value === 5) {
+        delete node.custom_id;
+        delete node.url;
+      } else {
+        delete node.url;
+        node.custom_id ||= `button_${node.id?.split("-").pop() || "new"}`;
+      }
+    }
+  }
+  if (key === "style" && node.type === 26) {
+    if (value === 3) {
+      delete node.custom_id;
+      delete node.url;
+    } else {
+      delete node.url;
+      node.custom_id ||= `action_${node.id?.split("-").pop() || "new"}`;
+    }
+  }
   const keys = key.split(".");
   let target = node;
   for (const part of keys.slice(0, -1)) {
     target[part] ||= {};
     target = target[part];
   }
-  target[keys[keys.length - 1]] = value;
+  if (value === "" || (key === "emoji.animated" && !value)) {
+    delete target[keys[keys.length - 1]];
+    if (!Object.keys(target).length) delete node.emoji;
+  } else {
+    target[keys[keys.length - 1]] = value;
+  }
   if (key === "options") {
     try { node.options = JSON.parse(value); } catch { return; }
   }
@@ -699,15 +926,41 @@ function updateNodeValue(node, key, value, fullRefresh = true) {
       const preview = document.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
       if (preview) preview.replaceWith(renderNode(node));
     }
+    if (key === "value" && node.type === 4) {
+      const previewInput = document.querySelector(`[data-id="${CSS.escape(node.id)}"] .discord-input`);
+      if (previewInput) previewInput.value = node.value || "";
+    }
   }
 }
 
 function fieldForOptions(node) {
-  const list = (node.options || []).map((item) => `${item.label || ""} | ${item.value || ""}`).join("\n");
-  return arrayTextField("Options", list, "Label | value", (textarea) => {
+  const withEmoji = node.type === 3;
+  const list = (node.options || []).map((item) => [
+    item.label || "", item.value || "", item.description || "",
+    ...(withEmoji ? [item.emoji?.name || "", item.emoji?.id || "", item.emoji?.animated ? "true" : ""] : []),
+    item.default ? "true" : "",
+  ].join(" | ")).join("\n");
+  const placeholder = withEmoji
+    ? "Label | value | description | emoji name | emoji ID | animated | default"
+    : "Label | value | description | default";
+  return arrayTextField("Options", list, placeholder, (textarea) => {
     const options = textarea.value.split("\n").filter(Boolean).map((line) => {
-      const [label, ...rest] = line.split("|");
-      return { label: label.trim(), value: (rest.join("|").trim() || label.trim().toLowerCase().replace(/\s+/g, "_")) };
+      const parts = line.split("|").map((part) => part.trim());
+      const [label = "", value = "", description = ""] = parts;
+      const [emojiName = "", emojiId = "", animated = "", isDefault = ""] = withEmoji ? parts.slice(3) : parts.slice(3, 4);
+      const option = {
+        label,
+        value: value || label.toLowerCase().replace(/\s+/g, "_"),
+      };
+      if (description) option.description = description;
+      if (emojiName || emojiId) {
+        option.emoji = {};
+        if (emojiName) option.emoji.name = emojiName;
+        if (emojiId) option.emoji.id = emojiId;
+        if (animated.toLowerCase() === "true") option.emoji.animated = true;
+      }
+      if (isDefault.toLowerCase() === "true") option.default = true;
+      return option;
     });
     node.options = options;
     renderCode();
@@ -717,6 +970,42 @@ function fieldForOptions(node) {
       const replacement = renderNode(node);
       preview.replaceWith(replacement);
     }
+  });
+}
+
+function fieldForDefaultValues(node) {
+  const value = (node.default_values || []).map((item) => `${item.id || ""} | ${item.type || ""}`).join("\n");
+  return arrayTextField("Default values", value, "ID | user, role, or channel", (textarea) => {
+    const defaultType = { 5: "user", 6: "role", 8: "channel" }[node.type];
+    node.default_values = textarea.value.split("\n").filter(Boolean).map((line) => {
+      const [id = "", type = ""] = line.split("|").map((part) => part.trim());
+      return { id, type: type || defaultType || "user" };
+    });
+    if (!node.default_values.length) delete node.default_values;
+    renderCode();
+    save();
+  });
+}
+
+function fieldForChannelTypes(node) {
+  const value = (node.channel_types || []).join(", ");
+  return arrayTextField("Channel types", value, "Comma-separated channel type numbers", (textarea) => {
+    const types = textarea.value.split(",").map((part) => part.trim()).filter(Boolean).map(Number);
+    if (types.length) node.channel_types = types;
+    else delete node.channel_types;
+    renderCode();
+    save();
+  });
+}
+
+function fieldForFileTypes(node) {
+  const value = (node.file_types || []).join(", ");
+  return arrayTextField("Accepted file types", value, "image, video, audio, .pdf", (textarea) => {
+    const types = textarea.value.split(",").map((part) => part.trim()).filter(Boolean);
+    if (types.length) node.file_types = types;
+    else delete node.file_types;
+    renderCode();
+    save();
   });
 }
 
@@ -760,15 +1049,25 @@ function renderProperties() {
   actions.hidden = false;
   title.textContent = typeLabel(node.type);
   const add = (label, key = label.toLowerCase(), options = {}) => body.append(fieldInput(label, key, key.split(".").reduce((value, part) => value?.[part], node), { ...options, node }));
+  add("Component ID", "api_id", { type: "number" });
   switch (node.type) {
     case 1:
       body.append(note("Group buttons or selects in a single action row."));
       break;
     case 2:
-      add("Label", "label");
-      body.append(fieldInput("Style", "style", node.style || 1, { type: "select", options: [["1", "Primary"], ["2", "Secondary"], ["3", "Success"], ["4", "Danger"], ["5", "Link"]], node }));
-      if (node.style === 5) add("URL", "url");
-      else add("Custom ID", "custom_id");
+      body.append(fieldInput("Style", "style", node.style || 1, { type: "select", options: [["1", "Primary"], ["2", "Secondary"], ["3", "Success"], ["4", "Danger"], ["5", "Link"], ["6", "Premium"]], node }));
+      if (node.style === 6) add("SKU ID", "sku_id");
+      else {
+        add("Label", "label");
+        if (node.style === 5) add("URL", "url");
+        else add("Custom ID", "custom_id");
+      }
+      body.append(note("Add a Unicode emoji or a custom emoji name and ID."));
+      if (node.style !== 6) {
+        body.append(buttonEmojiField(node, "name", "Emoji name / Unicode"));
+        body.append(buttonEmojiField(node, "id", "Emoji ID"));
+        add("Animated emoji", "emoji.animated", { type: "checkbox" });
+      }
       add("Disabled", "disabled", { type: "checkbox" });
       break;
     case 3:
@@ -780,7 +1079,11 @@ function renderProperties() {
       add("Custom ID", "custom_id");
       add("Minimum values", "min_values", { type: "number" });
       add("Maximum values", "max_values", { type: "number" });
+      if ([5, 6, 7, 8].includes(node.type)) body.append(fieldForDefaultValues(node));
+      if (node.type === 8) body.append(fieldForChannelTypes(node));
       if (node.type === 3) body.append(fieldForOptions(node));
+      if (currentMode === "modal") add("Required", "required", { type: "checkbox" });
+      else add("Disabled", "disabled", { type: "checkbox" });
       break;
     case 4:
       add("Style", "style", { type: "select", options: [["1", "Short"], ["2", "Paragraph"]] });
@@ -802,10 +1105,11 @@ function renderProperties() {
     case 11:
       add("Image URL", "media.url");
       add("Description", "description");
+      add("Size", "size", { type: "select", options: [["0", "Large responsive"], ["1", "Large"], ["2", "Medium responsive"], ["3", "Medium"], ["4", "Small"]] });
       add("Spoiler", "spoiler", { type: "checkbox" });
       break;
     case 12:
-      body.append(note("Add one media URL per line. Use URL | description to set alt text."));
+      body.append(note("Add one media URL per line. Use URL | description | spoiler to set item details."));
       body.append(fieldForGallery(node));
       break;
     case 13:
@@ -831,16 +1135,20 @@ function renderProperties() {
       add("Minimum files", "min_values", { type: "number" });
       add("Maximum files", "max_values", { type: "number" });
       add("Required", "required", { type: "checkbox" });
+      body.append(fieldForFileTypes(node));
       break;
     case 21:
     case 22:
       add("Custom ID", "custom_id");
+      if (node.type === 22) {
+        add("Minimum values", "min_values", { type: "number" });
+        add("Maximum values", "max_values", { type: "number" });
+      }
+      add("Required", "required", { type: "checkbox" });
       body.append(fieldForOptions(node));
       break;
     case 23:
-      add("Label", "label");
       add("Custom ID", "custom_id");
-      add("Required", "required", { type: "checkbox" });
       add("Checked by default", "default", { type: "checkbox" });
       break;
     case 24:
@@ -848,7 +1156,7 @@ function renderProperties() {
       body.append(fieldForCollapsible(node));
       break;
     case 25:
-      body.append(note("Add one menu action per line: group | label | custom ID | style | description | URL."));
+      body.append(note("Add one menu action per line: group | label | custom ID | style | description | URL | emoji name | emoji ID | animated."));
       body.append(fieldForMenuActions(node));
       break;
     case 26:
@@ -857,6 +1165,9 @@ function renderProperties() {
       add("Description", "description");
       if (node.style === 3) add("URL", "url");
       else add("Custom ID", "custom_id");
+      body.append(buttonEmojiField(node, "name", "Emoji name / Unicode"));
+      body.append(buttonEmojiField(node, "id", "Emoji ID"));
+      add("Animated emoji", "emoji.animated", { type: "checkbox" });
       add("Disabled", "disabled", { type: "checkbox" });
       break;
     case 28:
@@ -891,12 +1202,12 @@ function fieldForCollapsible(node) {
 
 function fieldForMenuActions(node) {
   const current = (node.groups || []).flatMap((group) => (group.components || []).map((item) =>
-    [group.label || "", item.label || "", item.custom_id || "", item.style || 1, item.description || "", item.url || ""].join(" | "),
+    [group.label || "", item.label || "", item.custom_id || "", item.style || 1, item.description || "", item.url || "", item.emoji?.name || "", item.emoji?.id || "", item.emoji?.animated ? "true" : ""].join(" | "),
   )).join("\n");
-  return arrayTextField("Menu actions", current, "Group | label | custom ID | style | description | URL", (textarea) => {
+  return arrayTextField("Menu actions", current, "Group | label | custom ID | style | description | URL | emoji name | emoji ID | animated", (textarea) => {
     const groups = new Map();
     for (const [index, line] of textarea.value.split("\n").filter(Boolean).entries()) {
-      const [groupLabel, label, customId, styleText, description, url] = line.split("|").map((part) => part.trim());
+      const [groupLabel = "", label = "", customId = "", styleText = "", description = "", url = "", emojiName = "", emojiId = "", animated = ""] = line.split("|").map((part) => part.trim());
       const groupName = groupLabel || `Group ${index + 1}`;
       if (!groups.has(groupName)) groups.set(groupName, { label: groupLabel, components: [] });
       const style = Number(styleText) || 1;
@@ -904,6 +1215,12 @@ function fieldForMenuActions(node) {
       if (style === 3) action.url = url || "https://example.com";
       else action.custom_id = customId || `action_${index + 1}`;
       if (description) action.description = description;
+      if (emojiName || emojiId) {
+        action.emoji = {};
+        if (emojiName) action.emoji.name = emojiName;
+        if (emojiId) action.emoji.id = emojiId;
+        if (animated.toLowerCase() === "true") action.emoji.animated = true;
+      }
       groups.get(groupName).components.push(action);
     }
     node.groups = [...groups.values()];
@@ -922,12 +1239,15 @@ function note(message) {
 }
 
 function fieldForGallery(node) {
-  const current = (node.items || []).map((item) => `${item.media?.url || ""}${item.description ? ` | ${item.description}` : ""}`).join("\n");
-  return arrayTextField("Media items", current, "https://example.com/image.png | Description", (textarea) => {
+  const current = (node.items || []).map((item) => [
+    item.media?.url || "", item.description || "", item.spoiler ? "true" : "",
+  ].join(" | ")).join("\n");
+  return arrayTextField("Media items", current, "URL | description | spoiler", (textarea) => {
     node.items = textarea.value.split("\n").filter(Boolean).map((line) => {
-      const [url, ...description] = line.split("|");
+      const [url = "", description = "", spoiler = ""] = line.split("|").map((part) => part.trim());
       const item = { media: { url: url.trim() } };
-      if (description.join("|").trim()) item.description = description.join("|").trim();
+      if (description) item.description = description;
+      if (spoiler.toLowerCase() === "true") item.spoiler = true;
       return item;
     });
     renderCode();
@@ -938,7 +1258,8 @@ function fieldForGallery(node) {
 }
 
 function renderCode() {
-  validationIssues = validateComponents(activeComponents());
+  validationIssues = validateComponents(activeComponents(), "components", currentMode);
+  if (currentMode === "modal") validationIssues.push(...validateModalMetadata(modalMeta));
   const output = document.getElementById("code-output");
   const canExport = validationIssues.length === 0;
   if (canExport) output.innerHTML = highlightCode(serialize());
@@ -1004,14 +1325,16 @@ function moveComponent(sourceId, targetId) {
   if (target.node.type === 1) {
     const children = target.node.components || [];
     const compatible = (selectTypes.has(moved.type) && !children.length)
-      || (moved.type === 2 && children.length < 5 && children.every((child) => child.type === 2))
+      || ([2, 25].includes(moved.type) && children.length < 5 && children.every((child) => [2, 25].includes(child.type)))
       || (moved.type === 25 && !children.length);
     if (compatible) destination = target.node.components ||= [];
   } else if (target.node.type === 9) {
     if (moved.type === 10 && (target.node.components || []).length < 3) destination = target.node.components ||= [];
-    else if ([2, 11].includes(moved.type)) destination = target.node;
+    else if ([2, 11, 25].includes(moved.type)) destination = target.node;
   } else if ([17, 24].includes(target.node.type)) {
-    const allowed = new Set([1, 9, 10, 12, 13, 14, 17, 24]);
+    const allowed = target.node.type === 17
+      ? new Set([1, 9, 10, 12, 13, 14, 24])
+      : new Set([1, 9, 10, 12, 13, 14]);
     if (allowed.has(moved.type)) {
       if (target.node.type === 17) destination = target.node.components ||= [];
       else {
@@ -1047,7 +1370,7 @@ function moveComponent(sourceId, targetId) {
     return;
   }
   detachComponent(source);
-  if (destination === target.node && target.node.type === 9 && [2, 11].includes(moved.type)) {
+  if (destination === target.node && target.node.type === 9 && [2, 11, 25].includes(moved.type)) {
     target.node.accessory = moved;
   } else if (destination === target.node && target.node.type === 18) {
     target.node.component = moved;
