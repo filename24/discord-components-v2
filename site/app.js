@@ -88,12 +88,12 @@ let modalMeta = loadModalMeta();
 function uid() { return `component-${nextId++}`; }
 
 function hydrate(list) {
-  return (Array.isArray(list) ? list : []).map((item) => {
+  const hydrated = (Array.isArray(list) ? list : []).map((item) => {
     const node = { ...item, id: uid() };
     if (Array.isArray(item.components)) node.components = hydrate(item.components);
     if (Array.isArray(item.items)) {
       node.items = item.items.map((entry) => {
-        const hydrated = { ...entry };
+        const hydrated = { ...entry, id: entry.id || uid() };
         if (item.type === 24) hydrated.components = hydrate(entry.components);
         else delete hydrated.components;
         return hydrated;
@@ -101,8 +101,11 @@ function hydrate(list) {
     }
     if (Array.isArray(item.groups)) node.groups = item.groups.map((group) => ({ ...group, components: hydrate(group.components) }));
     if (item.accessory && typeof item.accessory === "object") node.accessory = hydrate([item.accessory])[0];
+    if (item.component && typeof item.component === "object") node.component = hydrate([item.component])[0];
     return node;
   });
+  ensureUniqueCustomIds(hydrated);
+  return hydrated;
 }
 
 function loadModel() {
@@ -165,26 +168,87 @@ function findNode(id, list = activeComponents(), parent = null) {
   return null;
 }
 
+function ensureUniqueCustomIds(list) {
+  const seen = new Set();
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (typeof node.custom_id === "string" && node.custom_id) {
+      let customId = node.custom_id;
+      if (seen.has(customId)) {
+        let suffix = 2;
+        while (seen.has(`${customId}-${suffix}`)) suffix += 1;
+        customId = `${customId}-${suffix}`;
+      }
+      seen.add(customId);
+      node.custom_id = customId;
+    }
+    for (const key of ["components", "accessory", "component"]) {
+      if (Array.isArray(node[key])) node[key].forEach(visit);
+      else if (node[key] && typeof node[key] === "object") visit(node[key]);
+    }
+    for (const item of node.items || []) (item.components || []).forEach(visit);
+    for (const group of node.groups || []) (group.components || []).forEach(visit);
+  };
+  list.forEach(visit);
+}
+
 function clean(value) {
   if (Array.isArray(value)) return value.map(clean);
   if (value && typeof value === "object") {
     const result = {};
     for (const [key, item] of Object.entries(value)) {
-      if (key !== "id" && item !== undefined) result[key] = clean(item);
+      if (key !== "id" && item !== undefined && item !== "") result[key] = clean(item);
     }
+    if (result.type === 2 || result.type === 26) {
+      if (result.style === 5 || result.style === 3) delete result.custom_id;
+      else delete result.url;
+    }
+    if (result.type === 23) {
+      delete result.label;
+      delete result.required;
+    }
+    if (result.type === 13) {
+      if (typeof result.file?.url === "string") {
+        const name = result.name || fileNameFromUrl(result.file.url) || "file";
+        result.file.url = `attachment://${name}`;
+      }
+    }
+    if (result.type === 9 && !((result.components || []).some((item) => item.type === 10))) delete result.components;
     return result;
   }
   return value;
 }
 
 function payload() {
+  const normalizeRootList = (list, maxRoots) => {
+    let remaining = 40;
+    const limit = (nodes) => nodes.slice(0, remaining).map((node) => {
+      remaining -= 1;
+      if (node.components) node.components = limit(node.components);
+      if (node.items) for (const item of node.items) if (item.components) item.components = limit(item.components);
+      if (node.groups) for (const group of node.groups) if (group.components) group.components = limit(group.components);
+      if (node.accessory) {
+        remaining -= 1;
+        node.accessory = limit([node.accessory])[0];
+        if (remaining < 0) delete node.accessory;
+      }
+      if (node.component) {
+        remaining -= 1;
+        node.component = limit([node.component])[0];
+      }
+      return node;
+    });
+    return limit(clean(list)
+      .filter((node) => node.type !== 9 || (node.components || []).some((item) => item.type === 10))
+      .slice(0, maxRoots));
+  };
   if (currentMode === "modal") {
     return {
       type: 9,
-      data: { ...modalMeta, components: clean(modalModel) },
+      data: { ...modalMeta, components: normalizeRootList(modalModel, 5) },
     };
   }
-  return { flags: 32768, components: clean(model) };
+  return { flags: 32768, components: normalizeRootList(model, 5) };
 }
 
 function serialize(language = currentLanguage) {
@@ -199,7 +263,7 @@ function serialize(language = currentLanguage) {
     if (currentMode === "modal") {
       return `payload = ${toPython(payload())}\n\n# Interaction callback type 9. Adapt this payload to your Discord library's modal response API.`;
     }
-    return `payload = ${toPython(payload())}\n\n# discord.py 2.6+\nasync def send_message(channel):\n    await channel.send(**payload)`;
+    return `payload = ${toPython(payload())}\n\n# Raw Discord REST payload; adapt it to your library's supported send method.`;
   }
   return json;
 }
@@ -265,12 +329,39 @@ function renderInlineMarkdown(source) {
   };
   let value = String(source ?? "").replace(/\\([\\`*_~|[\]()>#-])/g, (_, character) => protect(escapeHtml(character)));
   value = value.replace(/(`+)([\s\S]*?)\1/g, (_, ticks, code) => protect(`<code class="markdown-inline-code">${escapeHtml(code)}</code>`));
-  value = value.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (match, label, href) => {
-    const safeHref = safeMarkdownUrl(href);
-    return safeHref
-      ? protect(`<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${renderInlineMarkdown(label)}</a>`)
-      : escapeHtml(match);
-  });
+  {
+    let parsed = "";
+    for (let index = 0; index < value.length;) {
+      if (value[index] !== "[") {
+        parsed += value[index++];
+        continue;
+      }
+      const labelEnd = value.indexOf("](", index + 1);
+      if (labelEnd < 0 || value.indexOf("\n", index) !== -1 && value.indexOf("\n", index) < labelEnd) {
+        parsed += value[index++];
+        continue;
+      }
+      const hrefEnd = value.indexOf(")", labelEnd + 2);
+      if (hrefEnd < 0) {
+        parsed += value[index++];
+        continue;
+      }
+      const label = value.slice(index + 1, labelEnd);
+      const href = value.slice(labelEnd + 2, hrefEnd);
+      if (/^\s/.test(href) || /\s/.test(href)) {
+        parsed += value[index++];
+        continue;
+      }
+      const safeHref = safeMarkdownUrl(href);
+      if (safeHref) {
+        parsed += protect(`<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${renderInlineMarkdown(label)}</a>`);
+      } else {
+        parsed += escapeHtml(value.slice(index, hrefEnd + 1));
+      }
+      index = hrefEnd + 1;
+    }
+    value = parsed;
+  }
   value = value.replace(/<((?:https?:\/\/|mailto:)[^>\s]+)>/gi, (match, href) => {
     const safeHref = safeMarkdownUrl(href);
     return safeHref
@@ -321,6 +412,7 @@ function highlightMarkdownCode(source) {
 }
 
 function markdownText(text) {
+  if (String(text ?? "").length > 4000) return `<p class="markdown-paragraph">${escapeHtml(String(text).slice(0, 4000))}</p>`;
   const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
   const blocks = [];
   let paragraph = [];
@@ -460,14 +552,14 @@ function defaultComponent(type) {
     case 10: return { id, type, content: "Click to edit this text." };
     case 11: return { id, type, media: { url: SAMPLE_IMAGE }, description: "Image description" };
     case 12: return { id, type, items: [{ media: { url: SAMPLE_IMAGE }, description: "Gallery image" }] };
-    case 13: return { id, type, file: { url: "https://example.com/document.pdf" }, name: "document.pdf", spoiler: false };
+    case 13: return { id, type, file: { url: "attachment://document.pdf" }, name: "document.pdf", spoiler: false };
     case 14: return { id, type, divider: true, spacing: 1 };
     case 17: return { id, type, accent_color: 5793266, components: [{ id: uid(), type: 10, content: "Container content" }] };
     case 18: return { id, type, label: "Your answer", description: "Add a helpful description", component: { id: uid(), type: 4, custom_id: `input_${id.split("-").pop()}`, style: 1, placeholder: "Type something...", required: true } };
     case 19: return { id, type, custom_id: `upload_${id.split("-").pop()}`, min_values: 1, max_values: 1, required: true };
     case 21: return { id, type, custom_id: `radio_${id.split("-").pop()}`, options: [{ label: "Option 1", value: "option_1" }, { label: "Option 2", value: "option_2" }] };
     case 22: return { id, type, custom_id: `checkbox_group_${id.split("-").pop()}`, options: [{ label: "Option 1", value: "option_1" }, { label: "Option 2", value: "option_2" }] };
-    case 23: return { id, type, custom_id: `checkbox_${id.split("-").pop()}`, label: "I agree", required: false };
+    case 23: return { id, type, custom_id: `checkbox_${id.split("-").pop()}`, default: true };
     case 24: return { id, type, items: [{ label: "More details", description: "Expand to see more.", expanded: true, components: [{ id: uid(), type: 10, content: "Expandable content." }] }] };
     case 25: return { id, type, groups: [{ label: "More actions", components: [{ id: uid(), type: 26, custom_id: `action_${id.split("-").pop()}`, label: "Edit", style: 1 }] }] };
     case 26: return { id, type, custom_id: `action_${id.split("-").pop()}`, label: "New action", style: 1 };
@@ -515,7 +607,8 @@ function addComponent(type, targetId = selectedId) {
     const rowMenu = selected?.node.type === 1 ? selected.node.components?.find((child) => child.type === 25) : null;
     const menu = selected?.node.type === 25 ? selected.node : selected?.parent?.type === 25 ? selected.parent : rowMenu;
     if (menu) {
-      menu.groups ||= [{ components: [] }];
+      if (!Array.isArray(menu.groups) || !menu.groups.length) menu.groups = [{ components: [] }];
+      if (!Array.isArray(menu.groups[0].components)) menu.groups[0].components = [];
       const group = selected?.parent?.type === 25 && selected.node.type !== 25
         ? selected.list
         : (menu.groups[0].components ||= []);
@@ -537,7 +630,8 @@ function addComponent(type, targetId = selectedId) {
     const rowChildren = row?.components || [];
     const rowCanAccept = row && (
       (selectTypes.has(item.type) && rowChildren.length === 0)
-      || (item.type === 2 && rowChildren.length < 5 && rowChildren.every((child) => child.type === 2))
+      || ([2, 25].includes(item.type) && rowChildren.length < 5
+        && rowChildren.every((child) => [2, 25].includes(child.type)))
       || (item.type === 25 && rowChildren.length === 0)
     );
     if (rowTypes.has(item.type) && rowCanAccept) {
@@ -574,7 +668,7 @@ function addComponent(type, targetId = selectedId) {
     }
 
     const container = selected?.node.type === 17 ? selected.node : selected?.parent?.type === 17 ? selected.parent : null;
-    const containerTypes = new Set([1, 9, 10, 12, 13, 14, 17, 24]);
+    const containerTypes = new Set([1, 9, 10, 12, 13, 14, 24]);
     if (container && containerTypes.has(item.type)) {
       container.components ||= [];
       container.components.push(item);
@@ -585,9 +679,9 @@ function addComponent(type, targetId = selectedId) {
     }
 
     const collapsible = selected?.node.type === 24 ? selected.node : selected?.parent?.type === 24 ? selected.parent : null;
-    const collapsibleTypes = new Set([1, 9, 10, 12, 13, 14, 17, 24]);
+    const collapsibleTypes = new Set([1, 9, 10, 12, 13, 14]);
     if (collapsible && collapsibleTypes.has(item.type)) {
-      collapsible.items ||= [{ label: "More details", components: [] }];
+      if (!Array.isArray(collapsible.items) || !collapsible.items.length) collapsible.items = [{ label: "More details", components: [] }];
       const contents = selected?.parent?.type === 24 && selected.node.type !== 24
         ? selected.list
         : collapsible.items[0].components;
@@ -629,6 +723,7 @@ function renderNode(node) {
   if (selectedId === node.id) wrapper.classList.add("selected");
   wrapper.addEventListener("click", (event) => {
     if (event.target.closest("[contenteditable='true']")) {
+      event.stopPropagation();
       selectedId = node.id;
       updateSelectionStyles();
       renderProperties();
@@ -648,13 +743,10 @@ function renderNode(node) {
     requestAnimationFrame(() => wrapper.classList.add("dragging"));
   });
   wrapper.addEventListener("dragend", (event) => {
-    const id = draggingId;
-    const shouldRemove = Boolean(id && !dragHandled && event.dataTransfer.dropEffect === "none");
     draggingId = null;
     dragHandled = false;
     wrapper.classList.remove("dragging");
     document.querySelectorAll(".drop-target").forEach((item) => item.classList.remove("drop-target"));
-    if (shouldRemove) removeComponentById(id);
   });
   wrapper.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -722,6 +814,7 @@ function renderNode(node) {
       const input = document.createElement(node.style === 2 ? "textarea" : "input");
       input.className = "discord-input";
       input.placeholder = node.placeholder || node.label || "Type something...";
+      input.value = node.value ?? "";
       if (input.tagName === "INPUT") input.type = node.style === 2 ? "text" : "text";
       input.disabled = Boolean(node.disabled);
       wrapper.append(input);
@@ -746,6 +839,9 @@ function renderNode(node) {
       text.spellcheck = true;
       text.setAttribute("role", "textbox");
       text.setAttribute("aria-label", "Edit text display");
+      text.addEventListener("focus", () => {
+        text.textContent = node.content || "";
+      });
       const revealSpoiler = (spoiler) => {
         const revealed = spoiler.classList.toggle("revealed");
         spoiler.setAttribute("aria-expanded", String(revealed));
@@ -759,7 +855,9 @@ function renderNode(node) {
         }
       });
       text.addEventListener("input", () => {
-        node.content = text.innerText.replace(/\n$/, "");
+        const source = text.textContent.replace(/\n$/, "");
+        node.content = source.length <= 4000 ? source : source.slice(0, 4000);
+        if (source.length > 4000) text.textContent = node.content;
         renderCode();
         save();
       });
@@ -803,8 +901,10 @@ function renderNode(node) {
       break;
     }
     case 14: {
-      const separator = control("div", `component-separator${node.spacing === 2 ? " large" : ""}`);
-      wrapper.append(separator);
+      if (node.divider !== false) {
+        const separator = control("div", `component-separator${node.spacing === 2 ? " large" : ""}`);
+        wrapper.append(separator);
+      }
       break;
     }
     case 17: {
@@ -848,7 +948,7 @@ function renderNode(node) {
     case 23: {
       const row = control("div", "discord-checkbox");
       row.append(control("span", "discord-checkmark", node.default ? "✓" : ""));
-      row.append(document.createTextNode(node.label || "Checkbox"));
+      row.append(document.createTextNode("Selected"));
       wrapper.append(row);
       break;
     }
@@ -968,7 +1068,7 @@ function updateSelectionStyles() {
   if (selectedId) document.querySelector(`[data-id="${CSS.escape(selectedId)}"]`)?.classList.add("selected");
 }
 
-function fieldInput(label, key, value, { type = "text", options, hint, multiline = false, node } = {}) {
+function fieldInput(label, key, value, { type = "text", options, hint, multiline = false, node, min, max, maxlength } = {}) {
   const field = document.createElement("label");
   field.className = "property-field";
   const heading = document.createElement("span");
@@ -1039,6 +1139,11 @@ function fieldInput(label, key, value, { type = "text", options, hint, multiline
   const input = document.createElement(multiline ? "textarea" : "input");
   input.className = multiline ? "property-textarea" : "property-input";
   if (!multiline) input.type = type;
+  if (type === "number") {
+    if (typeof min === "number") input.min = String(min);
+    if (typeof max === "number") input.max = String(max);
+  }
+  if (typeof maxlength === "number") input.maxLength = maxlength;
   input.value = value ?? "";
   input.addEventListener("input", () => updateNodeValue(node, key, type === "number" ? (input.value === "" ? "" : Number(input.value)) : input.value, false));
   input.addEventListener("change", () => updateNodeValue(node, key, type === "number" ? (input.value === "" ? "" : Number(input.value)) : input.value, true));
@@ -1048,6 +1153,15 @@ function fieldInput(label, key, value, { type = "text", options, hint, multiline
 
 function updateNodeValue(node, key, value, fullRefresh = true) {
   if (!node) return;
+  if (value === "") {
+    const keys = key.split(".");
+    let target = node;
+    for (const part of keys.slice(0, -1)) {
+      target[part] ||= {};
+      target = target[part];
+    }
+    delete target[keys[keys.length - 1]];
+  } else {
   const keys = key.split(".");
   let target = node;
   for (const part of keys.slice(0, -1)) {
@@ -1055,6 +1169,7 @@ function updateNodeValue(node, key, value, fullRefresh = true) {
     target = target[part];
   }
   target[keys[keys.length - 1]] = value;
+  }
   if (key === "options") {
     try { node.options = JSON.parse(value); } catch { return; }
   }
@@ -1112,13 +1227,13 @@ function renderProperties() {
   const actions = document.getElementById("property-actions");
   const title = document.getElementById("properties-title");
   body.replaceChildren();
-  if (currentMode === "modal") {
+  const found = selectedId ? findNode(selectedId) : null;
+  if (currentMode === "modal" && !found) {
     body.append(
       fieldInput("Modal title", "title", modalMeta.title, { node: modalMeta }),
       fieldInput("Custom ID", "custom_id", modalMeta.custom_id, { node: modalMeta }),
     );
   }
-  const found = selectedId ? findNode(selectedId) : null;
   if (!found) {
     title.textContent = currentMode === "modal" ? "Modal settings" : "Properties";
     actions.hidden = true;
@@ -1150,8 +1265,8 @@ function renderProperties() {
     case 8:
       add("Placeholder", "placeholder");
       add("Custom ID", "custom_id");
-      add("Minimum values", "min_values", { type: "number" });
-      add("Maximum values", "max_values", { type: "number" });
+      add("Minimum values", "min_values", { type: "number", min: 0, max: 25 });
+      add("Maximum values", "max_values", { type: "number", min: 0, max: 25 });
       if (node.type === 3) body.append(fieldForOptions(node));
       break;
     case 4:
@@ -1160,14 +1275,14 @@ function renderProperties() {
       add("Value", "value");
       add("Custom ID", "custom_id");
       add("Required", "required", { type: "checkbox" });
-      add("Minimum length", "min_length", { type: "number" });
-      add("Maximum length", "max_length", { type: "number" });
+      add("Minimum length", "min_length", { type: "number", min: 0, max: 4000 });
+      add("Maximum length", "max_length", { type: "number", min: 0, max: 4000 });
       break;
     case 9:
       body.append(note("A section contains text and one accessory component."));
       break;
     case 10:
-      add("Content", "content", { multiline: true });
+      add("Content", "content", { multiline: true, maxlength: 4000 });
       body.append(note("Discord Markdown renders in the preview, including formatting, links, lists, quotes, spoilers, and code blocks."));
       body.append(note("You can also edit the text inline. Press Enter to finish; Shift + Enter adds a line."));
       break;
@@ -1181,7 +1296,7 @@ function renderProperties() {
       body.append(fieldForGallery(node));
       break;
     case 13:
-      add("File URL", "file.url");
+      add("Attachment reference", "file.url");
       add("File name", "name");
       add("Spoiler", "spoiler", { type: "checkbox" });
       break;
@@ -1200,8 +1315,8 @@ function renderProperties() {
       break;
     case 19:
       add("Custom ID", "custom_id");
-      add("Minimum files", "min_values", { type: "number" });
-      add("Maximum files", "max_values", { type: "number" });
+      add("Minimum files", "min_values", { type: "number", min: 0, max: 10 });
+      add("Maximum files", "max_values", { type: "number", min: 0, max: 10 });
       add("Required", "required", { type: "checkbox" });
       break;
     case 21:
@@ -1210,9 +1325,7 @@ function renderProperties() {
       body.append(fieldForOptions(node));
       break;
     case 23:
-      add("Label", "label");
       add("Custom ID", "custom_id");
-      add("Required", "required", { type: "checkbox" });
       add("Checked by default", "default", { type: "checkbox" });
       break;
     case 24:
@@ -1244,15 +1357,25 @@ function renderProperties() {
 function fieldForCollapsible(node) {
   const current = (node.items || []).map((item) => `${item.label || ""} | ${item.description || ""}`).join("\n");
   return arrayTextField("Items", current, "Label | description", (textarea) => {
-    node.items = textarea.value.split("\n").filter(Boolean).map((line, index) => {
+    const oldItems = node.items || [];
+    node.items = textarea.value.split("\n").filter(Boolean).map((line) => {
       const [label, ...description] = line.split("|");
-      const old = node.items[index];
-      return {
+      const nextLabel = label.trim();
+      const nextDescription = description.join("|").trim();
+      const oldIndex = oldItems.findIndex((item) =>
+        item.label === nextLabel
+        && (item.description || "") === nextDescription
+      );
+      const old = oldIndex >= 0 ? oldItems.splice(oldIndex, 1)[0] : null;
+      const next = {
         ...old,
-        label: label.trim(),
-        ...(description.join("|").trim() ? { description: description.join("|").trim() } : {}),
+        id: old?.id || uid(),
+        label: nextLabel,
         components: old?.components?.length ? old.components : [{ id: uid(), type: 10, content: "Expandable content." }],
       };
+      if (nextDescription) next.description = nextDescription;
+      else delete next.description;
+      return next;
     });
     renderCode();
     save();
@@ -1266,15 +1389,24 @@ function fieldForMenuActions(node) {
     [group.label || "", item.label || "", item.custom_id || "", item.style || 1, item.description || "", item.url || ""].join(" | "),
   )).join("\n");
   return arrayTextField("Menu actions", current, "Group | label | custom ID | style | description | URL", (textarea) => {
+    const oldActions = (node.groups || []).flatMap((group) => group.components || []);
     const groups = new Map();
     for (const [index, line] of textarea.value.split("\n").filter(Boolean).entries()) {
       const [groupLabel, label, customId, styleText, description, url] = line.split("|").map((part) => part.trim());
       const groupName = groupLabel || `Group ${index + 1}`;
       if (!groups.has(groupName)) groups.set(groupName, { label: groupLabel, components: [] });
       const style = Number(styleText) || 1;
-      const action = { id: uid(), type: 26, label: label || `Action ${index + 1}`, style };
+      const old = oldActions.find((item) =>
+        (customId && item.custom_id === customId)
+        || (style === 3 && url && item.url === url)
+        || (!customId && item.label === (label || `Action ${index + 1}`))
+      );
+      const action = { ...(old || {}), id: old?.id || uid(), type: 26, label: label || `Action ${index + 1}`, style };
       if (style === 3) action.url = url || "https://example.com";
-      else action.custom_id = customId || `action_${index + 1}`;
+      else {
+        delete action.url;
+        action.custom_id = customId || old?.custom_id || `action_${index + 1}`;
+      }
       if (description) action.description = description;
       groups.get(groupName).components.push(action);
     }
@@ -1348,30 +1480,33 @@ function moveComponent(sourceId, targetId) {
   if (target.node.type === 1) {
     const children = target.node.components || [];
     const compatible = (selectTypes.has(moved.type) && !children.length)
-      || (moved.type === 2 && children.length < 5 && children.every((child) => child.type === 2))
-      || (moved.type === 25 && !children.length);
+      || ([2, 25].includes(moved.type) && children.length < 5
+        && children.every((child) => [2, 25].includes(child.type)));
     if (compatible) destination = target.node.components ||= [];
   } else if (target.node.type === 9) {
     if (moved.type === 10 && (target.node.components || []).length < 3) destination = target.node.components ||= [];
     else if ([2, 11].includes(moved.type)) destination = target.node;
   } else if ([17, 24].includes(target.node.type)) {
-    const allowed = new Set([1, 9, 10, 12, 13, 14, 17, 24]);
+    const allowed = target.node.type === 17
+      ? new Set([1, 9, 10, 12, 13, 14, 24])
+      : new Set([1, 9, 10, 12, 13, 14]);
     if (allowed.has(moved.type)) {
       if (target.node.type === 17) destination = target.node.components ||= [];
       else {
-        target.node.items ||= [{ label: "More details", components: [] }];
+        if (!Array.isArray(target.node.items) || !target.node.items.length) target.node.items = [{ label: "More details", components: [] }];
         destination = target.node.items[0].components ||= [];
       }
     } else if (rowTypes.has(moved.type) || moved.type === 11 || moved.type === 26) {
       wrapForDestination = true;
       if (target.node.type === 17) destination = target.node.components ||= [];
       else {
-        target.node.items ||= [{ label: "More details", components: [] }];
+        if (!Array.isArray(target.node.items) || !target.node.items.length) target.node.items = [{ label: "More details", components: [] }];
         destination = target.node.items[0].components ||= [];
       }
     }
   } else if (target.node.type === 25 && moved.type === 26) {
-    const groups = target.node.groups ||= [{ components: [] }];
+    if (!Array.isArray(target.node.groups) || !target.node.groups.length) target.node.groups = [{ components: [] }];
+    const groups = target.node.groups;
     destination = groups[0].components ||= [];
   } else if (target.node.type === 18 && currentMode === "modal" && MODAL_TYPES.has(moved.type) && ![10, 18].includes(moved.type)) {
     destination = target.node;
@@ -1447,6 +1582,7 @@ function duplicateSelected() {
       : found;
   const clone = hydrate([clean(duplicate.node)])[0];
   duplicate.list.splice(duplicate.list.indexOf(duplicate.node) + 1, 0, clone);
+  ensureUniqueCustomIds(activeComponents());
   selectedId = clone.id;
   refresh();
   showToast(`${typeLabel(clone.type)} duplicated`);
@@ -1562,9 +1698,8 @@ function init() {
     if (paletteType) addComponent(Number(paletteType), null);
     else {
       const id = event.dataTransfer.getData("application/x-discord-existing");
-      if (!id) return;
+      if (!id || id !== draggingId) return;
       dragHandled = true;
-      if (id === draggingId) return;
       const source = findNode(id);
       if (source) {
         const moved = prepareForRoot(source.node);
@@ -1597,6 +1732,7 @@ function setZoom(value) {
   zoom = Math.max(70, Math.min(120, value));
   document.getElementById("zoom-label").textContent = `${zoom}%`;
   document.querySelector(".discord-message").style.zoom = String(zoom / 100);
+  document.querySelector(".modal-dialog").style.zoom = String(zoom / 100);
 }
 
 function togglePanel(panelId) {

@@ -35,8 +35,8 @@
           </div>
           <label class="search-box">
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
-            <input id="component-search" type="search" placeholder="Find a component..." autocomplete="off" />
-            <kbd>/</kbd>
+            <input id="component-search" type="search" placeholder="Find a component..." aria-label="Search components" autocomplete="off" />
+            <kbd aria-hidden="true">/</kbd>
           </label>
           <div class="component-list" id="component-list"></div>
           <div class="sidebar-footer">
@@ -96,7 +96,7 @@
                 </div>
               </div>
               <div class="modal-preview" id="modal-preview" hidden>
-                <form class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+                <form class="modal-dialog" role="dialog" aria-labelledby="modal-heading">
                   <div class="modal-header">
                     <h2 id="modal-heading">Feedback</h2>
                     <button class="icon-button compact modal-close" type="button" aria-label="Close modal preview">×</button>
@@ -113,7 +113,7 @@
             <div class="canvas-label">Discord preview</div>
           </div>
           <div class="preview-footer">
-            <span><kbd>⌘</kbd><kbd>K</kbd> Search components</span>
+            <span aria-hidden="true"><kbd>⌘</kbd><kbd>K</kbd> Search components</span>
             <span id="component-count">4 components</span>
             <span class="remove-hint">Drag out to remove</span>
           </div>

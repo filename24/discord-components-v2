@@ -81,6 +81,8 @@ button:disabled, input:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .workspace.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr) 368px; }
 .workspace.result-collapsed { grid-template-columns: 252px minmax(0, 1fr) 0; }
 .workspace.sidebar-collapsed.result-collapsed { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.workspace.sidebar-collapsed .sidebar,
+.workspace.result-collapsed .result-panel { visibility: hidden; pointer-events: none; }
 .panel { z-index: var(--z-base); min-width: 0; min-height: 0; overflow: clip; color: var(--color-ink); background: var(--color-paper); }
 .sidebar { display: flex; flex-direction: column; border-right: var(--rule-hair) solid var(--color-rule); }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
