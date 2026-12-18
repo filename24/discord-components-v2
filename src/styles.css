@@ -301,6 +301,15 @@ kbd {
 .code-tab.active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; content: ""; background: var(--color-accent); }
 .code-window { min-height: 200px; max-height: 35dvh; flex: 0 1 auto; display: flex; flex-direction: column; margin: var(--space-sm) var(--space-sm) 0; overflow: clip; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-3); }
 .code-toolbar { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: 0 var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.code-toolbar-actions { display: flex; align-items: center; gap: var(--space-2xs); }
+.json-import-panel { margin: var(--space-sm) var(--space-sm) 0; padding: var(--space-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2); }
+.json-import-panel[hidden] { display: none; }
+.json-import-panel > label { display: block; margin-bottom: var(--space-xs); color: var(--color-ink-2); font-size: 12px; }
+.json-import-panel textarea { width: 100%; min-height: 120px; padding: var(--space-xs); resize: vertical; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-control); color: var(--color-ink); background: var(--color-paper-3); font: 11px/1.5 var(--font-mono); }
+.json-import-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-xs); }
+.json-import-error { color: var(--color-bad); font-size: 11px; }
+.json-import-error[hidden] { display: none; }
+.code-output-window { margin-top: var(--space-sm); }
 .code-file { color: var(--color-muted); font: 12px var(--font-mono); }
 .copy-button { min-height: 32px; display: flex; align-items: center; gap: var(--space-2xs); padding: 0 var(--space-xs); border: var(--rule-hair) solid transparent; border-radius: 4px; color: var(--color-ink-2); background: transparent; font-size: 12px; }
 .copy-button:hover { border-color: var(--color-rule-2); color: var(--color-ink); }

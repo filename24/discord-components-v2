@@ -2,6 +2,7 @@ import { COMPONENTS, MODAL_ONLY_TYPES, MODAL_TYPES, STARTER, STARTER_MODAL, defa
 import { highlightCode, serializePayload } from "./lib/code.js";
 import { clean, countComponents, findNode as findComponentNode, hydrate as hydrateComponents, validateComponents, validateModalMetadata } from "./lib/component-tree.js";
 import { loadMessage, loadModal, loadModalMetadata, saveDraft } from "./lib/draft-storage.js";
+import { parseImportedPayload } from "./lib/import-payload.js";
 import { escapeHtml, markdownText } from "./lib/markdown.js";
 import { decodeShareState, encodeShareState } from "./lib/share-state.js";
 
@@ -284,7 +285,7 @@ function renderGalleryMedia(item) {
   return element;
 }
 
-function renderEmoji(parent, emoji) {
+function renderEmoji(parent, emoji, hasLabel = Boolean(parent.textContent)) {
   if (!emoji?.id && !emoji?.name) return;
   if (emoji.id) {
     const image = document.createElement("img");
@@ -297,7 +298,7 @@ function renderEmoji(parent, emoji) {
     }, { once: true });
     parent.prepend(image);
   } else {
-    parent.prepend(document.createTextNode(`${emoji.name} `));
+    parent.prepend(document.createTextNode(`${emoji.name}${hasLabel ? " " : ""}`));
   }
 }
 
@@ -389,10 +390,14 @@ function renderNode(node) {
     }
     case 2: {
       const premium = node.style === 6;
-      const button = control("button", `discord-button style-${node.style || 1}${node.style === 5 ? " small" : ""}`, premium ? `Purchase${node.sku_id ? ` · ${node.sku_id}` : ""}` : (node.label || "Button"));
+      const label = node.label || (node.emoji ? "" : "Button");
+      const button = control("button", `discord-button style-${node.style || 1}${node.style === 5 ? " small" : ""}`, premium ? `Purchase${node.sku_id ? ` · ${node.sku_id}` : ""}` : label);
       button.type = "button";
       button.disabled = Boolean(node.disabled);
-      if (!premium) renderEmoji(button, node.emoji);
+      if (!premium) {
+        renderEmoji(button, node.emoji);
+        if (!label && node.emoji) button.setAttribute("aria-label", node.emoji.name || "Emoji button");
+      }
       wrapper.append(button);
       break;
     }
@@ -417,7 +422,7 @@ function renderNode(node) {
           optionRow.setAttribute("role", "option");
           optionRow.setAttribute("aria-selected", String(Boolean(option.default)));
           optionRow.tabIndex = 0;
-          renderEmoji(optionRow, option.emoji);
+          renderEmoji(optionRow, option.emoji, true);
           const optionText = control("span", "discord-select-option-text");
           optionText.append(control("strong", "", option.label || "Option"));
           if (option.description) optionText.append(control("small", "", option.description));
@@ -836,6 +841,7 @@ function fieldInput(label, key, value, { type = "text", options, hint, multiline
   }
   const input = document.createElement(multiline ? "textarea" : "input");
   input.className = multiline ? "property-textarea" : "property-input";
+  input.dataset.propertyKey = key;
   if (!multiline) input.type = type;
   input.value = value ?? "";
   input.addEventListener("input", () => updateNodeValue(node, key, type === "number" ? (input.value === "" ? "" : Number(input.value)) : input.value, false));
@@ -860,6 +866,11 @@ function buttonEmojiField(node, key, label) {
     else delete emoji[key];
     if (Object.keys(emoji).length) node.emoji = emoji;
     else delete node.emoji;
+    if (input.value) {
+      node.label = "";
+      const labelInput = document.querySelector('[data-property-key="label"]');
+      if (labelInput) labelInput.value = "";
+    }
     renderCode();
     save();
     const preview = document.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
@@ -1304,6 +1315,20 @@ function refresh() {
   save();
 }
 
+function switchMode(mode) {
+  currentMode = mode;
+  selectedId = null;
+  document.querySelectorAll(".mode-tab").forEach((tab) => {
+    const active = tab.dataset.mode === mode;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  document.querySelector("#reset-canvas").title = mode === "modal" ? "Reset modal fields" : "Reset to the starter message";
+  document.querySelector("#clear-canvas").title = mode === "modal" ? "Remove every modal field" : "Remove every component";
+  renderPalette(document.getElementById("component-search").value);
+  refresh();
+}
+
 function moveComponent(sourceId, targetId) {
   const source = findNode(sourceId);
   const target = findNode(targetId);
@@ -1450,19 +1475,7 @@ function init() {
   renderCode();
   if (sharedStateError) showToast("The shared link is invalid. Loaded your saved draft instead.");
   updateShareUrl();
-  document.querySelectorAll(".mode-tab").forEach((tab) => tab.addEventListener("click", () => {
-    currentMode = tab.dataset.mode;
-    selectedId = null;
-    document.querySelectorAll(".mode-tab").forEach((item) => {
-      const active = item === tab;
-      item.classList.toggle("active", active);
-      item.setAttribute("aria-selected", String(active));
-    });
-    document.querySelector("#reset-canvas").title = currentMode === "modal" ? "Reset modal fields" : "Reset to the starter message";
-    document.querySelector("#clear-canvas").title = currentMode === "modal" ? "Remove every modal field" : "Remove every component";
-    renderPalette(document.getElementById("component-search").value);
-    refresh();
-  }));
+  document.querySelectorAll(".mode-tab").forEach((tab) => tab.addEventListener("click", () => switchMode(tab.dataset.mode)));
   document.getElementById("component-search").addEventListener("input", (event) => renderPalette(event.target.value));
   document.querySelectorAll(".code-tab").forEach((tab) => tab.addEventListener("click", () => {
     currentLanguage = tab.dataset.language;
@@ -1481,6 +1494,38 @@ function init() {
     } catch (error) {
       console.warn("Clipboard access was denied.", error);
       showToast("Clipboard access is unavailable in this browser.");
+    }
+  });
+  const importPanel = document.getElementById("json-import-panel");
+  const importToggle = document.getElementById("toggle-json-import");
+  importToggle.addEventListener("click", () => {
+    importPanel.hidden = !importPanel.hidden;
+    importToggle.setAttribute("aria-expanded", String(!importPanel.hidden));
+    if (!importPanel.hidden) document.getElementById("json-import-input").focus();
+  });
+  importPanel.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const error = document.getElementById("json-import-error");
+    error.hidden = true;
+    try {
+      const imported = parseImportedPayload(document.getElementById("json-import-input").value);
+      if (imported.mode === "modal") {
+        modalModel = hydrate(imported.components);
+        modalMeta = imported.modalMeta;
+        switchMode("modal");
+      } else {
+        model = hydrate(imported.components);
+        switchMode(imported.mode || currentMode);
+      }
+      importPanel.hidden = true;
+      importToggle.setAttribute("aria-expanded", "false");
+      document.getElementById("json-import-input").value = "";
+      renderCode();
+    } catch (importError) {
+      error.textContent = importError instanceof SyntaxError
+        ? `Invalid JSON: ${importError.message}`
+        : importError.message || "Could not import this payload.";
+      error.hidden = false;
     }
   });
   document.getElementById("share-link").addEventListener("click", async () => {

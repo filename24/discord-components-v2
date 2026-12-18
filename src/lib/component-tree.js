@@ -17,6 +17,9 @@ export function hydrate(components, createId) {
     if (Array.isArray(component.groups)) {
       node.groups = component.groups.map((group) => ({ ...group, components: hydrate(group.components, createId) }));
     }
+    if (component.component && typeof component.component === "object") {
+      node.component = hydrate([component.component], createId)[0];
+    }
     if (component.accessory && typeof component.accessory === "object") {
       node.accessory = hydrate([component.accessory], createId)[0];
     }
@@ -154,6 +157,10 @@ export function validateComponents(components, path = "components", mode = "mess
           if (node.custom_id || node.label || node.url || node.emoji) addIssue(node, nodePath, "Premium buttons cannot include a custom ID, label, URL, or emoji.");
         } else if (style >= 1 && style <= 4 && (!node.custom_id || node.url || node.sku_id)) {
           addIssue(node, nodePath, "Non-link buttons require a custom ID and cannot include a URL or SKU ID.");
+        }
+        const hasEmoji = Boolean(node.emoji?.name || node.emoji?.id);
+        if (style >= 1 && style <= 5 && !(typeof node.label === "string" && node.label.length > 0) && !hasEmoji) {
+          addIssue(node, nodePath, "Button requires a label or emoji.");
         }
         if (node.label !== undefined) checkLength(node, node.label, `${nodePath}.label`, "Button label", 0, 80);
         if (node.custom_id !== undefined) checkLength(node, node.custom_id, `${nodePath}.custom_id`, "Custom ID", 1, 100);

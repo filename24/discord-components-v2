@@ -13,11 +13,24 @@
   <div class="code-window">
     <div class="code-toolbar">
       <span class="code-file"><span id="code-filename">message.json</span></span>
-      <button class="copy-button" id="copy-code" type="button">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" /></svg>
-        <span>Copy</span>
-      </button>
+      <div class="code-toolbar-actions">
+        <button class="copy-button" id="toggle-json-import" type="button" aria-expanded="false" aria-controls="json-import-panel">Import JSON</button>
+        <button class="copy-button" id="copy-code" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" /></svg>
+          <span>Copy</span>
+        </button>
+      </div>
     </div>
+  </div>
+  <form class="json-import-panel" id="json-import-panel" hidden>
+    <label for="json-import-input">Paste a Discord message or modal payload</label>
+    <textarea id="json-import-input" spellcheck="false" placeholder="Paste JSON here"></textarea>
+    <div class="json-import-footer">
+      <span class="json-import-error" id="json-import-error" role="alert" hidden></span>
+      <button class="copy-button" type="submit">Render JSON</button>
+    </div>
+  </form>
+  <div class="code-window code-output-window">
     <pre class="code-content" aria-live="polite"><code id="code-output"></code></pre>
   </div>
   <div class="code-note" id="code-note"><span class="note-icon">ⓘ</span><span>Components V2 requires the <code>IS_COMPONENTS_V2</code> message flag (<code>32768</code>).</span></div>

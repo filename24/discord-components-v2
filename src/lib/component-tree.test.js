@@ -7,6 +7,22 @@ test("payload cleaning preserves invalid rows for preflight reporting", () => {
   assert.deepEqual(clean([{ id: "empty", type: 1, components: [] }]), [{ type: 1, components: [] }]);
 });
 
+test("hydrate assigns editor IDs to modal label components", () => {
+  let nextId = 0;
+  const [label] = hydrate([{
+    type: 18,
+    label: "Answer",
+    component: { type: 4, id: 8, custom_id: "answer" },
+  }], () => `editor-${++nextId}`);
+  assert.equal(label.component.id, "editor-2");
+  assert.equal(label.component.api_id, 8);
+  assert.deepEqual(clean([label]), [{
+    type: 18,
+    label: "Answer",
+    component: { type: 4, id: 8, custom_id: "answer" },
+  }]);
+});
+
 test("hydrate preserves an invalid saved row so the editor can locate it", () => {
   let nextId = 0;
   const components = hydrate([
@@ -59,6 +75,17 @@ test("preflight accepts premium buttons and validates button style requirements"
   ]);
   assert.equal(issues.length, 1);
   assert.match(issues[0].message, /Link buttons require a URL/);
+});
+
+test("buttons can omit their label when an emoji is present", () => {
+  assert.deepEqual(validateComponents([
+    { type: 1, components: [{ type: 2, style: 1, custom_id: "emoji_only", label: "", emoji: { name: "🎉" } }] },
+  ]), []);
+
+  const issues = validateComponents([
+    { type: 1, components: [{ type: 2, style: 1, custom_id: "empty", label: "" }] },
+  ]);
+  assert.ok(issues.some((issue) => /Button requires a label or emoji/.test(issue.message)));
 });
 
 test("preflight checks message component limit and nested placement rules", () => {
