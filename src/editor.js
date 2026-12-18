@@ -1,79 +1,9 @@
-"use strict";
+import { COMPONENTS, MODAL_ONLY_TYPES, MODAL_TYPES, STARTER, STARTER_MODAL, defaultComponent, prepareForRoot, svgIcon, typeLabel, uid } from "./lib/catalog.js";
+import { highlightCode, serializePayload } from "./lib/code.js";
+import { clean, countComponents, findNode as findComponentNode, hydrate as hydrateComponents, validateComponents } from "./lib/component-tree.js";
+import { loadMessage, loadModal, loadModalMetadata, saveDraft } from "./lib/draft-storage.js";
+import { escapeHtml, markdownText } from "./lib/markdown.js";
 
-const COMPONENTS = [
-  { type: 1, label: "Action Row", group: "Layout", icon: "rows" },
-  { type: 9, label: "Section", group: "Layout", icon: "section" },
-  { type: 10, label: "Text Display", group: "Content", icon: "text" },
-  { type: 14, label: "Separator", group: "Layout", icon: "separator" },
-  { type: 17, label: "Container", group: "Layout", icon: "container" },
-  { type: 24, label: "Collapsible", group: "Layout", icon: "collapse" },
-  { type: 2, label: "Button", group: "Interactive", icon: "button" },
-  { type: 3, label: "String Select", group: "Interactive", icon: "select" },
-  { type: 5, label: "User Select", group: "Interactive", icon: "user" },
-  { type: 6, label: "Role Select", group: "Interactive", icon: "role" },
-  { type: 7, label: "Mentionable Select", group: "Interactive", icon: "mention" },
-  { type: 8, label: "Channel Select", group: "Interactive", icon: "channel" },
-  { type: 25, label: "Overflow Menu", group: "Interactive", icon: "menu" },
-  { type: 26, label: "Menu Action Item", group: "Interactive", icon: "button" },
-  { type: 4, label: "Text Input", group: "Modal fields", icon: "input" },
-  { type: 18, label: "Label", group: "Modal fields", icon: "label" },
-  { type: 19, label: "File Upload", group: "Modal fields", icon: "upload" },
-  { type: 21, label: "Radio Group", group: "Modal fields", icon: "radio" },
-  { type: 22, label: "Checkbox Group", group: "Modal fields", icon: "checklist" },
-  { type: 23, label: "Checkbox", group: "Modal fields", icon: "checkbox" },
-  { type: 28, label: "Color Picker", group: "Modal fields", icon: "color" },
-  { type: 11, label: "Thumbnail", group: "Media", icon: "image" },
-  { type: 12, label: "Media Gallery", group: "Media", icon: "gallery" },
-  { type: 13, label: "File", group: "Media", icon: "file" },
-];
-
-const MODAL_TYPES = new Set([3, 4, 5, 6, 7, 8, 10, 18, 19, 21, 22, 23, 28]);
-const MODAL_ONLY_TYPES = new Set([4, 18, 19, 21, 22, 23, 28]);
-const ICONS = {
-  rows: '<rect x="3" y="4" width="14" height="4" rx="1"/><rect x="3" y="12" width="6" height="4" rx="1"/><rect x="11" y="12" width="6" height="4" rx="1"/>',
-  section: '<path d="M3 4h8v6H3zM3 13h8M3 16h6"/><path d="M14 4h3v7h-3z"/>',
-  text: '<path d="M3 5h14M10 5v11m-4 0h8M6 9h8"/>',
-  separator: '<path d="M3 6h14M3 14h14"/>',
-  container: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M6 7h8M6 10h8M6 13h5"/>',
-  button: '<rect x="2.5" y="5" width="15" height="10" rx="3"/><path d="M7 10h6"/>',
-  select: '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="m7 9 3 3 3-3"/>',
-  user: '<circle cx="8" cy="7" r="3"/><path d="M3 16c.5-3 2-4 5-4s4.5 1 5 4m1-8 2 2 2-2"/>',
-  role: '<path d="M10 2.5 17 6v5c0 3-3 5-7 6.5C6 16 3 14 3 11V6l7-3.5Z"/><path d="m7 10 2 2 4-4"/>',
-  mention: '<circle cx="8" cy="10" r="6"/><path d="M8 7v4l2 1m3-4v3a2 2 0 0 0 4 0V10a7 7 0 1 0-2 5"/>',
-  channel: '<path d="M3 5h14M3 10h14M3 15h14"/><path d="m7 3-2 14m9-14-2 14"/>',
-  input: '<rect x="2.5" y="5" width="15" height="10" rx="2"/><path d="M6 8v4m-2-2h4m2-2v.1m3 0v.1"/>',
-  label: '<path d="M3 5h14M3 9h9M3 13h7"/>',
-  upload: '<path d="M10 12V3m-3 3 3-3 3 3"/><path d="M4 11v5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5"/>',
-  radio: '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="14" r="2"/><path d="M11 6h6m-6 8h6"/>',
-  checklist: '<path d="m3 6 1.5 1.5L7 5m-4 7 1.5 1.5L7 11m4-5h6m-6 7h6"/>',
-  checkbox: '<rect x="3" y="3" width="14" height="14" rx="3"/><path d="m6 10 2.5 2.5L14 7"/>',
-  image: '<rect x="2.5" y="3" width="15" height="14" rx="2"/><circle cx="7" cy="8" r="1.5"/><path d="m4 15 4-4 3 3 2-2 3 3"/>',
-  gallery: '<rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="m4 14 3-3 3 3 3-5 3 5"/>',
-  file: '<path d="M5 2.5h7l4 4V17H5z"/><path d="M12 2.5V7h4M8 11h5m-5 3h5"/>',
-  collapse: '<path d="M3 5h14M3 10h14M3 15h14"/><path d="m8 8 2 2 2-2"/>',
-  menu: '<circle cx="10" cy="4" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="10" cy="16" r="1"/>',
-  color: '<path d="M10 3a7 7 0 1 0 0 14h1.2a1.8 1.8 0 0 0 1.2-3.1 1.4 1.4 0 0 1 .9-2.4h1.2A3.5 3.5 0 0 0 18 8C17 5 14 3 10 3Z"/><circle cx="6.5" cy="9" r=".7"/><circle cx="9" cy="6.5" r=".7"/><circle cx="13" cy="7" r=".7"/>',
-};
-
-const STORAGE_KEY = "discord-components-v2-studio";
-const SAMPLE_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='22' fill='%235865f2'/%3E%3Ccircle cx='64' cy='48' r='24' fill='%23c9cdfc'/%3E%3Cpath d='M18 120c4-26 20-40 46-40s42 14 46 40' fill='%23c9cdfc'/%3E%3C/svg%3E";
-const STARTER = [
-  {
-    type: 17,
-    accent_color: 5793266,
-    components: [
-      { type: 10, content: "## Welcome to the playground" },
-      { type: 14, divider: true, spacing: 1 },
-      { type: 10, content: "Design a message with **Discord Components V2**. Select any component to edit it, or drag components in from the sidebar." },
-      { type: 1, components: [{ type: 2, style: 1, label: "Explore components", custom_id: "explore" }, { type: 2, style: 2, label: "View docs", custom_id: "docs" }] },
-    ],
-  },
-];
-const STARTER_MODAL = [
-  { type: 18, label: "What should we improve?", description: "Share a specific detail.", component: { type: 4, custom_id: "feedback", style: 2, placeholder: "Your feedback", required: true, min_length: 10 } },
-  { type: 18, label: "Choose a category", component: { type: 3, custom_id: "category", placeholder: "Select one", options: [{ label: "Components", value: "components" }, { label: "Documentation", value: "docs" }] } },
-];
-let nextId = 1;
 let currentLanguage = "json";
 let currentMode = "message";
 let zoom = 100;
@@ -81,100 +11,21 @@ let toastTimer;
 let draggingId = null;
 let dragHandled = false;
 let selectedId = null;
-let model = loadModel();
-let modalModel = loadModalModel();
-let modalMeta = loadModalMeta();
-
-function uid() { return `component-${nextId++}`; }
+let validationIssues = [];
+let model = loadMessage(uid);
+let modalModel = loadModal(uid);
+let modalMeta = loadModalMetadata();
 
 function hydrate(list) {
-  return (Array.isArray(list) ? list : []).map((item) => {
-    const node = { ...item, id: uid() };
-    if (Array.isArray(item.components)) node.components = hydrate(item.components);
-    if (Array.isArray(item.items)) {
-      node.items = item.items.map((entry) => {
-        const hydrated = { ...entry };
-        if (item.type === 24) hydrated.components = hydrate(entry.components);
-        else delete hydrated.components;
-        return hydrated;
-      });
-    }
-    if (Array.isArray(item.groups)) node.groups = item.groups.map((group) => ({ ...group, components: hydrate(group.components) }));
-    if (item.accessory && typeof item.accessory === "object") node.accessory = hydrate([item.accessory])[0];
-    return node;
-  });
-}
-
-function loadModel() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    if (Array.isArray(saved)) return saved.length ? hydrate(saved) : [];
-    if (Array.isArray(saved?.message)) return hydrate(saved.message);
-  } catch (error) {
-    console.warn("Could not restore the saved message.", error);
-  }
-  return hydrate(STARTER);
-}
-
-function loadModalModel() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    if (Array.isArray(saved?.modal)) return hydrate(saved.modal);
-  } catch (error) {
-    console.warn("Could not restore the saved modal.", error);
-  }
-  return hydrate(STARTER_MODAL);
-}
-
-function loadModalMeta() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    if (saved?.modalMeta && typeof saved.modalMeta === "object") return { ...saved.modalMeta };
-  } catch {
-    return { title: "Feedback", custom_id: "feedback_modal" };
-  }
-  return { title: "Feedback", custom_id: "feedback_modal" };
+  return hydrateComponents(list, uid);
 }
 
 function activeComponents() {
   return currentMode === "modal" ? modalModel : model;
 }
 
-function typeLabel(type) {
-  return COMPONENTS.find((item) => item.type === type)?.label || `Component ${type}`;
-}
-
-function findNode(id, list = activeComponents(), parent = null) {
-  for (const node of list) {
-    if (node.id === id) return { node, list, parent };
-    if (Array.isArray(node.components)) {
-      const found = findNode(id, node.components, node);
-      if (found) return found;
-    }
-    if (node.accessory?.id === id) return { node: node.accessory, list: [node.accessory], parent: node };
-    if (node.component?.id === id) return { node: node.component, list: [node.component], parent: node };
-    for (const item of node.items || []) {
-      const found = findNode(id, item.components || [], node);
-      if (found) return found;
-    }
-    for (const group of node.groups || []) {
-      const found = findNode(id, group.components || [], node);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-function clean(value) {
-  if (Array.isArray(value)) return value.map(clean);
-  if (value && typeof value === "object") {
-    const result = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (key !== "id" && item !== undefined) result[key] = clean(item);
-    }
-    return result;
-  }
-  return value;
+function findNode(id, list = activeComponents()) {
+  return findComponentNode(id, list);
 }
 
 function payload() {
@@ -188,45 +39,12 @@ function payload() {
 }
 
 function serialize(language = currentLanguage) {
-  const json = JSON.stringify(payload(), null, 2);
-  if (language === "javascript") {
-    if (currentMode === "modal") {
-      return `const modal = ${JSON.stringify(payload().data, null, 2)};\n\n// discord.js v14+\nasync function showModal(interaction) {\n  await interaction.showModal(modal);\n}`;
-    }
-    return `const payload = ${json};\n\n// discord.js v14+\nasync function sendMessage(channel) {\n  await channel.send(payload);\n}`;
-  }
-  if (language === "python") {
-    if (currentMode === "modal") {
-      return `payload = ${toPython(payload())}\n\n# Interaction callback type 9. Adapt this payload to your Discord library's modal response API.`;
-    }
-    return `payload = ${toPython(payload())}\n\n# discord.py 2.6+\nasync def send_message(channel):\n    await channel.send(**payload)`;
-  }
-  return json;
-}
-
-function toPython(value, depth = 0) {
-  const indent = "  ".repeat(depth);
-  const childIndent = "  ".repeat(depth + 1);
-  if (value === null) return "None";
-  if (value === true) return "True";
-  if (value === false) return "False";
-  if (typeof value === "string" || typeof value === "number") return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    if (!value.length) return "[]";
-    return `[\n${value.map((item) => `${childIndent}${toPython(item, depth + 1)}`).join(",\n")}\n${indent}]`;
-  }
-  const entries = Object.entries(value || {});
-  if (!entries.length) return "{}";
-  return `{\n${entries.map(([key, item]) => `${childIndent}${JSON.stringify(key)}: ${toPython(item, depth + 1)}`).join(",\n")}\n${indent}}`;
+  return serializePayload(payload(), currentMode, language);
 }
 
 function save() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      message: clean(model),
-      modal: clean(modalModel),
-      modalMeta,
-    }));
+    saveDraft(model, modalModel, modalMeta);
   } catch (error) {
     console.warn("Could not save this message in local storage.", error);
     showToast("Could not save locally. Your browser storage may be full.");
@@ -239,168 +57,6 @@ function showToast(message) {
   toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
-}
-
-function escapeHtml(text) {
-  return String(text ?? "").replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[character]);
-}
-
-function safeMarkdownUrl(value) {
-  try {
-    const url = new URL(value, location.href);
-    return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
-function renderInlineMarkdown(source) {
-  const protectedHtml = [];
-  const protect = (html) => {
-    const token = `\u0000${protectedHtml.length}\u0000`;
-    protectedHtml.push(html);
-    return token;
-  };
-  let value = String(source ?? "").replace(/\\([\\`*_~|[\]()>#-])/g, (_, character) => protect(escapeHtml(character)));
-  value = value.replace(/(`+)([\s\S]*?)\1/g, (_, ticks, code) => protect(`<code class="markdown-inline-code">${escapeHtml(code)}</code>`));
-  value = value.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (match, label, href) => {
-    const safeHref = safeMarkdownUrl(href);
-    return safeHref
-      ? protect(`<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${renderInlineMarkdown(label)}</a>`)
-      : escapeHtml(match);
-  });
-  value = value.replace(/<((?:https?:\/\/|mailto:)[^>\s]+)>/gi, (match, href) => {
-    const safeHref = safeMarkdownUrl(href);
-    return safeHref
-      ? protect(`<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(href)}</a>`)
-      : escapeHtml(match);
-  });
-  value = value.replace(/https?:\/\/[^\s<]+/gi, (match) => {
-    const trailing = match.match(/[.,!?;:]+$/)?.[0] || "";
-    const href = trailing ? match.slice(0, -trailing.length) : match;
-    const safeHref = safeMarkdownUrl(href);
-    return safeHref
-      ? protect(`<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(href)}</a>`) + trailing
-      : match;
-  });
-
-  let html = escapeHtml(value);
-  html = html.replace(/\|\|([\s\S]+?)\|\|/g, '<span class="discord-spoiler" role="button" tabindex="0" aria-label="Spoiler" aria-expanded="false">$1</span>');
-  html = html.replace(/__\*\*\*(.+?)\*\*\*__/g, "<u><strong><em>$1</em></strong></u>");
-  html = html.replace(/__\*\*(.+?)\*\*__/g, "<u><strong>$1</strong></u>");
-  html = html.replace(/__\*(.+?)\*__/g, "<u><em>$1</em></u>");
-  html = html.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>");
-  html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(/__(.+?)__/g, "<u>$1</u>");
-  html = html.replace(/~~(.+?)~~/g, "<s>$1</s>");
-  html = html.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
-  html = html.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
-  return html.replace(/\u0000(\d+)\u0000/g, (_, index) => protectedHtml[Number(index)] || "");
-}
-
-function highlightMarkdownCode(source) {
-  const tokens = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b(?:async|await|break|case|catch|class|const|continue|def|else|elif|export|false|for|from|function|if|import|in|let|new|null|return|self|true|try|var|while|None|True|False)\b/g;
-  let html = "";
-  let lastIndex = 0;
-  for (const match of source.matchAll(tokens)) {
-    html += escapeHtml(source.slice(lastIndex, match.index));
-    const token = match[0];
-    const style = /^(\/\*|\/\/|#)/.test(token)
-      ? "markdown-code-comment"
-      : /^["'`]/.test(token)
-        ? "markdown-code-string"
-        : /^\d/.test(token)
-          ? "markdown-code-number"
-          : "markdown-code-keyword";
-    html += `<span class="${style}">${escapeHtml(token)}</span>`;
-    lastIndex = match.index + token.length;
-  }
-  return html + escapeHtml(source.slice(lastIndex));
-}
-
-function markdownText(text) {
-  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const blocks = [];
-  let paragraph = [];
-  const flushParagraph = () => {
-    if (paragraph.length) blocks.push(`<p class="markdown-paragraph">${paragraph.map(renderInlineMarkdown).join("<br>")}</p>`);
-    paragraph = [];
-  };
-  for (let index = 0; index < lines.length;) {
-    const line = lines[index];
-    const fence = line.match(/^\s*```([\w.+-]*)\s*$/);
-    if (fence) {
-      flushParagraph();
-      const codeLines = [];
-      index += 1;
-      while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) codeLines.push(lines[index++]);
-      if (index < lines.length) index += 1;
-      const language = fence[1].toLowerCase();
-      const languageLabel = language ? `<span class="markdown-code-language">${escapeHtml(language)}</span>` : "";
-      const languageClass = language ? ` language-${language}` : "";
-      blocks.push(`<pre class="discord-code">${languageLabel}<code class="markdown-code${languageClass}">${highlightMarkdownCode(codeLines.join("\n"))}</code></pre>`);
-      continue;
-    }
-    if (/^>>> ?/.test(line)) {
-      flushParagraph();
-      const quote = [line.replace(/^>>> ?/, ""), ...lines.slice(index + 1)];
-      blocks.push(`<blockquote class="discord-quote multi-line">${quote.map(renderInlineMarkdown).join("<br>")}</blockquote>`);
-      break;
-    }
-    if (/^ {0,3}> ?/.test(line)) {
-      flushParagraph();
-      const quote = [];
-      while (index < lines.length && /^ {0,3}> ?/.test(lines[index])) quote.push(lines[index++].replace(/^ {0,3}> ?/, ""));
-      blocks.push(`<blockquote class="discord-quote">${quote.map(renderInlineMarkdown).join("<br>")}</blockquote>`);
-      continue;
-    }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) {
-      flushParagraph();
-      const className = heading[1].length === 1 ? "large" : heading[1].length === 2 ? "subheading" : "small-heading";
-      blocks.push(`<strong class="text-display ${className}">${renderInlineMarkdown(heading[2])}</strong>`);
-      index += 1;
-      continue;
-    }
-    if (/^-#\s+/.test(line)) {
-      flushParagraph();
-      blocks.push(`<span class="markdown-subtext">${renderInlineMarkdown(line.replace(/^-#\s+/, ""))}</span>`);
-      index += 1;
-      continue;
-    }
-    const listItem = line.match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
-    if (listItem) {
-      flushParagraph();
-      const ordered = /^\d/.test(listItem[2]);
-      const listLines = [];
-      const startNumber = ordered ? Number.parseInt(listItem[2], 10) : 1;
-      while (index < lines.length) {
-        const entry = lines[index].match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
-        if (!entry || /^\d/.test(entry[2]) !== ordered) break;
-        listLines.push(`<li${entry[1].length ? ' class="nested-list-item"' : ""}>${renderInlineMarkdown(entry[3])}</li>`);
-        index += 1;
-      }
-      const tag = ordered ? "ol" : "ul";
-      const startAttribute = ordered && startNumber > 1 ? ` start="${startNumber}"` : "";
-      blocks.push(`<${tag} class="discord-list"${startAttribute}>${listLines.join("")}</${tag}>`);
-      continue;
-    }
-    if (!line.trim()) {
-      flushParagraph();
-      index += 1;
-      continue;
-    }
-    paragraph.push(line);
-    index += 1;
-  }
-  flushParagraph();
-  return blocks.join("");
-}
-
-function svgIcon(name) {
-  return `<svg viewBox="0 0 20 20" aria-hidden="true">${ICONS[name] || ICONS.text}</svg>`;
 }
 
 function renderPalette(filter = "") {
@@ -443,56 +99,6 @@ function renderPalette(filter = "") {
     empty.textContent = "No components found.";
     list.append(empty);
   }
-}
-
-function defaultComponent(type) {
-  const id = uid();
-  switch (type) {
-    case 1: return { id, type, components: [{ id: uid(), type: 2, style: 1, label: "New button", custom_id: "new_button" }] };
-    case 2: return { id, type, style: 1, label: "New button", custom_id: `button_${id.split("-").pop()}` };
-    case 3: return { id, type, custom_id: `select_${id.split("-").pop()}`, placeholder: "Choose an option", options: [{ label: "Option 1", value: "option_1" }, { label: "Option 2", value: "option_2" }] };
-    case 4: return { id, type, custom_id: `input_${id.split("-").pop()}`, label: "Short answer", style: 1, placeholder: "Type something...", required: true };
-    case 5: return { id, type, custom_id: `user_${id.split("-").pop()}`, placeholder: "Select a user" };
-    case 6: return { id, type, custom_id: `role_${id.split("-").pop()}`, placeholder: "Select a role" };
-    case 7: return { id, type, custom_id: `mention_${id.split("-").pop()}`, placeholder: "Select a user or role" };
-    case 8: return { id, type, custom_id: `channel_${id.split("-").pop()}`, placeholder: "Select a channel" };
-    case 9: return { id, type, components: [{ id: uid(), type: 10, content: "Section text goes here." }], accessory: { id: uid(), type: 11, media: { url: SAMPLE_IMAGE }, description: "Thumbnail" } };
-    case 10: return { id, type, content: "Click to edit this text." };
-    case 11: return { id, type, media: { url: SAMPLE_IMAGE }, description: "Image description" };
-    case 12: return { id, type, items: [{ media: { url: SAMPLE_IMAGE }, description: "Gallery image" }] };
-    case 13: return { id, type, file: { url: "https://example.com/document.pdf" }, name: "document.pdf", spoiler: false };
-    case 14: return { id, type, divider: true, spacing: 1 };
-    case 17: return { id, type, accent_color: 5793266, components: [{ id: uid(), type: 10, content: "Container content" }] };
-    case 18: return { id, type, label: "Your answer", description: "Add a helpful description", component: { id: uid(), type: 4, custom_id: `input_${id.split("-").pop()}`, style: 1, placeholder: "Type something...", required: true } };
-    case 19: return { id, type, custom_id: `upload_${id.split("-").pop()}`, min_values: 1, max_values: 1, required: true };
-    case 21: return { id, type, custom_id: `radio_${id.split("-").pop()}`, options: [{ label: "Option 1", value: "option_1" }, { label: "Option 2", value: "option_2" }] };
-    case 22: return { id, type, custom_id: `checkbox_group_${id.split("-").pop()}`, options: [{ label: "Option 1", value: "option_1" }, { label: "Option 2", value: "option_2" }] };
-    case 23: return { id, type, custom_id: `checkbox_${id.split("-").pop()}`, label: "I agree", required: false };
-    case 24: return { id, type, items: [{ label: "More details", description: "Expand to see more.", expanded: true, components: [{ id: uid(), type: 10, content: "Expandable content." }] }] };
-    case 25: return { id, type, groups: [{ label: "More actions", components: [{ id: uid(), type: 26, custom_id: `action_${id.split("-").pop()}`, label: "Edit", style: 1 }] }] };
-    case 26: return { id, type, custom_id: `action_${id.split("-").pop()}`, label: "New action", style: 1 };
-    case 28: return { id, type, custom_id: `color_${id.split("-").pop()}`, required: true, default: 5793266 };
-    default: return { id, type };
-  }
-}
-
-function prepareForRoot(component) {
-  if (currentMode === "modal" && MODAL_TYPES.has(component.type) && ![10, 18].includes(component.type)) {
-    return { id: uid(), type: 18, label: typeLabel(component.type), component };
-  }
-  if (currentMode === "message") {
-    if ([2, 3, 5, 6, 7, 8, 25].includes(component.type)) {
-      component = { id: uid(), type: 1, components: [component] };
-    } else if (component.type === 26) {
-      const menu = { id: uid(), type: 25, groups: [{ label: "More actions", components: [component] }] };
-      component = { id: uid(), type: 1, components: [menu] };
-    } else if (component.type === 11) {
-      const section = defaultComponent(9);
-      section.accessory = component;
-      component = section;
-    }
-  }
-  return component;
 }
 
 function addComponent(type, targetId = selectedId) {
@@ -625,6 +231,7 @@ function renderNode(node) {
   wrapper.className = "discord-component";
   wrapper.dataset.id = node.id;
   wrapper.dataset.type = String(node.type);
+  if (validationIssues.some((issue) => issue.componentId === node.id)) wrapper.classList.add("invalid-component");
   wrapper.draggable = true;
   if (selectedId === node.id) wrapper.classList.add("selected");
   wrapper.addEventListener("click", (event) => {
@@ -710,6 +317,7 @@ function renderNode(node) {
     case 6:
     case 7:
     case 8: {
+      wrapper.classList.add("select-component");
       const placeholder = node.placeholder || (node.type === 3 ? "Select an option" : `Select ${typeLabel(node.type).replace(" Select", "").toLowerCase()}`);
       const select = control("div", "discord-select", placeholder);
       if (node.type === 3 && Array.isArray(node.options) && node.options.length) {
@@ -811,7 +419,7 @@ function renderNode(node) {
       wrapper.classList.add("discord-container");
       if (node.spoiler) wrapper.classList.add("spoiler");
       const color = typeof node.accent_color === "number" ? `#${node.accent_color.toString(16).padStart(6, "0").slice(-6)}` : "";
-      if (color) wrapper.style.borderColor = color;
+      if (color) wrapper.style.setProperty("--container-accent", color);
       wrapper.append(children(node.components));
       break;
     }
@@ -858,8 +466,10 @@ function renderNode(node) {
         const details = document.createElement("details");
         details.open = Boolean(item.expanded);
         const summary = document.createElement("summary");
-        summary.append(control("span", "collapse-title", item.label || `Item ${index + 1}`));
-        if (item.description) summary.append(control("span", "collapse-description", item.description));
+        const summaryContent = control("span", "collapse-summary");
+        summaryContent.append(control("span", "collapse-title", item.label || `Item ${index + 1}`));
+        if (item.description) summaryContent.append(control("span", "collapse-description", item.description));
+        summary.append(summaryContent);
         details.append(summary, children(item.components));
         details.addEventListener("toggle", () => {
           item.expanded = details.open;
@@ -923,6 +533,7 @@ function fileNameFromUrl(url = "") {
 }
 
 function renderCanvas() {
+  validationIssues = validateComponents(activeComponents());
   const canvas = document.getElementById("component-canvas");
   const empty = document.getElementById("empty-message");
   const messagePreview = document.querySelector(".discord-message");
@@ -953,14 +564,6 @@ function renderCanvas() {
   const count = countComponents(active);
   document.getElementById("component-count").textContent = `${count} component${count === 1 ? "" : "s"}`;
   if (selectedId && !findNode(selectedId)) selectedId = null;
-}
-
-function countComponents(nodes) {
-  return nodes.reduce((count, node) => {
-    const itemChildren = (node.items || []).reduce((total, item) => total + countComponents(item.components || []), 0);
-    const groupChildren = (node.groups || []).reduce((total, group) => total + countComponents(group.components || []), 0);
-    return count + 1 + countComponents(node.components || []) + countComponents(node.accessory ? [node.accessory] : []) + countComponents(node.component ? [node.component] : []) + itemChildren + groupChildren;
-  }, 0);
 }
 
 function updateSelectionStyles() {
@@ -1027,7 +630,7 @@ function fieldInput(label, key, value, { type = "text", options, hint, multiline
       text.value = color.toUpperCase();
       updateNodeValue(node, key, parseInt(color.slice(1), 16), false);
       const preview = document.querySelector(`[data-id="${CSS.escape(node.id)}"]`);
-      if (preview && node.type === 17) preview.style.borderColor = color;
+      if (preview && node.type === 17) preview.style.setProperty("--container-accent", color);
       if (preview && node.type === 28) preview.querySelector(".discord-color-picker").value = color;
     };
     picker.addEventListener("input", () => set(picker.value));
@@ -1310,14 +913,42 @@ function fieldForGallery(node) {
 }
 
 function renderCode() {
+  validationIssues = validateComponents(activeComponents());
   const output = document.getElementById("code-output");
-  output.innerHTML = highlightCode(serialize());
+  const canExport = validationIssues.length === 0;
+  if (canExport) output.innerHTML = highlightCode(serialize());
+  else output.textContent = "Code generation is blocked until all payload validation issues are fixed.";
+  document.getElementById("copy-code").disabled = !canExport;
   document.getElementById("result-title").textContent = currentMode === "modal" ? "Modal payload" : "Message payload";
   const stem = currentMode === "modal" ? "modal" : "message";
   document.getElementById("code-filename").textContent = currentLanguage === "javascript" ? `${stem}.js` : currentLanguage === "python" ? `${stem}.py` : `${stem}.json`;
   document.getElementById("code-note").innerHTML = currentMode === "modal"
     ? '<span class="note-icon">ⓘ</span><span>Modal responses use interaction callback type <code>9</code>.</span>'
     : '<span class="note-icon">ⓘ</span><span>Components V2 requires the <code>IS_COMPONENTS_V2</code> message flag (<code>32768</code>).</span>';
+  renderValidationStatus();
+}
+
+function renderValidationStatus() {
+  const status = document.getElementById("validation-status");
+  status.replaceChildren();
+  status.hidden = validationIssues.length === 0;
+  if (!validationIssues.length) return;
+
+  const heading = document.createElement("strong");
+  heading.textContent = `Payload preflight found ${validationIssues.length} issue${validationIssues.length === 1 ? "" : "s"}`;
+  status.append(heading);
+  for (const issue of validationIssues) {
+    const item = document.createElement("button");
+    item.className = "validation-issue";
+    item.type = "button";
+    item.dataset.componentId = issue.componentId || "";
+    const path = document.createElement("code");
+    path.textContent = issue.path;
+    const message = document.createElement("span");
+    message.textContent = issue.message;
+    item.append(path, message);
+    status.append(item);
+  }
 }
 
 function refresh() {
@@ -1396,7 +1027,7 @@ function moveComponent(sourceId, targetId) {
   } else if (destination === target.node && target.node.type === 18) {
     target.node.component = moved;
   } else if (wrapForDestination) {
-    destination.push(prepareForRoot(moved));
+    destination.push(prepareForRoot(moved, currentMode));
   } else destination.push(moved);
   selectedId = moved.id;
   refresh();
@@ -1404,6 +1035,7 @@ function moveComponent(sourceId, targetId) {
 
 function detachComponent(found) {
   const id = found.node.id;
+  const parentRowId = found.parent?.type === 1 ? found.parent.id : null;
   if (found.parent?.component?.id === id && found.parent.type === 18) {
     const label = findNode(found.parent.id);
     if (label) {
@@ -1419,6 +1051,10 @@ function detachComponent(found) {
   else {
     const index = found.list.findIndex((node) => node.id === id);
     if (index >= 0) found.list.splice(index, 1);
+  }
+  if (parentRowId) {
+    const parentRow = findNode(parentRowId);
+    if (parentRow && parentRow.node.components.length === 0) detachComponent(parentRow);
   }
 }
 
@@ -1445,31 +1081,13 @@ function duplicateSelected() {
     : found.parent?.accessory?.id === found.node.id
       ? findNode(found.parent.id) || found
       : found;
-  const clone = hydrate([clean(duplicate.node)])[0];
+  const source = clean(duplicate.node);
+  if (!source) return;
+  const clone = hydrate([source])[0];
   duplicate.list.splice(duplicate.list.indexOf(duplicate.node) + 1, 0, clone);
   selectedId = clone.id;
   refresh();
   showToast(`${typeLabel(clone.type)} duplicated`);
-}
-
-function highlightCode(source) {
-  const tokenRegex = /("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|\b(?:true|false|null|True|False|None|await|const|channel|send|payload)\b|-?\b\d+\b|\/\/[^\n]*|#[^\n]*)/g;
-  let output = "";
-  let lastIndex = 0;
-  for (const match of source.matchAll(tokenRegex)) {
-    output += escapeHtml(source.slice(lastIndex, match.index));
-    const token = match[0];
-    let style = "code-value";
-    if (/^["']/.test(token)) style = token.endsWith(":") ? "code-key" : "code-string";
-    else if (/^(true|false|null|True|False|None)$/.test(token)) style = "code-bool";
-    else if (/^-?\d+$/.test(token)) style = "code-number";
-    else if (/^(\/\/|#)/.test(token)) style = "code-comment";
-    else if (/^(await|const|channel|send|payload)$/.test(token)) style = "code-keyword";
-    output += `<span class="${style}">${escapeHtml(token)}</span>`;
-    lastIndex = match.index + token.length;
-  }
-  output += escapeHtml(source.slice(lastIndex));
-  return output;
 }
 
 function init() {
@@ -1487,7 +1105,6 @@ function init() {
     });
     document.querySelector("#reset-canvas").title = currentMode === "modal" ? "Reset modal fields" : "Reset to the starter message";
     document.querySelector("#clear-canvas").title = currentMode === "modal" ? "Remove every modal field" : "Remove every component";
-    document.querySelector(".message-footer").hidden = currentMode === "modal";
     renderPalette(document.getElementById("component-search").value);
     refresh();
   }));
@@ -1502,6 +1119,7 @@ function init() {
     renderCode();
   }));
   document.getElementById("copy-code").addEventListener("click", async () => {
+    if (validationIssues.length) return;
     try {
       await navigator.clipboard.writeText(serialize());
       showToast("Code copied to clipboard");
@@ -1509,6 +1127,14 @@ function init() {
       console.warn("Clipboard access was denied.", error);
       showToast("Clipboard access is unavailable in this browser.");
     }
+  });
+  document.getElementById("validation-status").addEventListener("click", (event) => {
+    const item = event.target.closest("[data-component-id]");
+    if (!item?.dataset.componentId) return;
+    selectedId = item.dataset.componentId;
+    updateSelectionStyles();
+    renderProperties();
+    document.querySelector(`[data-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: "nearest" });
   });
   document.getElementById("delete-component").addEventListener("click", removeSelected);
   document.getElementById("duplicate-component").addEventListener("click", duplicateSelected);
@@ -1567,7 +1193,7 @@ function init() {
       if (id === draggingId) return;
       const source = findNode(id);
       if (source) {
-        const moved = prepareForRoot(source.node);
+        const moved = prepareForRoot(source.node, currentMode);
         detachComponent(source);
         activeComponents().push(moved);
         selectedId = moved.id;
@@ -1575,17 +1201,20 @@ function init() {
       }
     }
   });
-  document.addEventListener("keydown", (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      focusComponentSearch();
-    }
-    if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
-      event.preventDefault();
-      focusComponentSearch();
-    }
-    if ((event.key === "Delete" || event.key === "Backspace") && selectedId && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable) removeSelected();
-  });
+  document.addEventListener("keydown", handleGlobalKeydown);
+  return () => document.removeEventListener("keydown", handleGlobalKeydown);
+}
+
+function handleGlobalKeydown(event) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    focusComponentSearch();
+  }
+  if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
+    event.preventDefault();
+    focusComponentSearch();
+  }
+  if ((event.key === "Delete" || event.key === "Backspace") && selectedId && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable) removeSelected();
 }
 
 function focusComponentSearch() {
@@ -1605,4 +1234,4 @@ function togglePanel(panelId) {
   workspace.classList.toggle(collapsedClass);
 }
 
-init();
+export { init };

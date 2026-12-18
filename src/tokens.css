@@ -15,7 +15,7 @@
   --color-accent: oklch(82% 0.15 80); --color-accent-ink: oklch(18% 0.04 75); --color-accent-soft: oklch(29% 0.05 80); --color-focus: oklch(82% 0.15 80);
   --color-cool: oklch(77% 0.12 245); --color-cool-soft: oklch(29% 0.05 245);
   --color-ok: oklch(76% 0.15 150); --color-ok-soft: oklch(24.5% 0.03 150); --color-bad: oklch(70% 0.17 25); --color-bad-soft: oklch(24.5% 0.035 25);
-  --color-preview: oklch(25% 0.01 250); --color-preview-raised: oklch(22% 0.009 250); --color-preview-deep: oklch(19% 0.008 250);
+  --color-preview: #000000; --color-preview-raised: #0b0b0d; --color-preview-deep: #060607;
   --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif; --font-body: var(--font-display);
   --font-outlier: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
   --font-mono: var(--font-outlier);
@@ -27,10 +27,10 @@
   --accent: var(--color-accent); --accent-strong: var(--color-accent); --success: var(--color-success);
   --color-code-key: var(--color-cool); --color-code-string: var(--color-ok); --color-code-bool: var(--color-accent);
   --color-code-number: var(--color-ink-2); --color-code-keyword: var(--color-cool); --color-code-comment: var(--color-muted);
-  --color-preview-ink: oklch(92% 0.006 250); --color-preview-muted: oklch(72% 0.01 250); --color-preview-rule: oklch(38% 0.01 250);
-  --color-preview-primary: oklch(49% 0.14 265); --color-preview-secondary: oklch(38% 0.012 250);
-  --color-preview-positive: oklch(44% 0.12 150); --color-preview-negative: oklch(43% 0.14 28); --color-preview-link: oklch(78% 0.12 230);
-  --color-preview-tag: oklch(76% 0.14 265);
+  --color-preview-ink: #f2f3f5; --color-preview-muted: #b5bac1; --color-preview-rule: #29292e;
+  --color-preview-primary: #5865f2; --color-preview-secondary: #202024;
+  --color-preview-positive: #248046; --color-preview-negative: #da373c; --color-preview-link: #00a8fc;
+  --color-preview-tag: #5865f2;
   --color-focus-soft: color-mix(in oklab, var(--color-focus) 14%, transparent);
   --color-backdrop: oklch(8% 0.008 250 / 82%);
   --color-transparent: transparent;
