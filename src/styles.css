@@ -39,6 +39,21 @@ button:disabled, input:disabled, textarea:disabled { opacity: .55; cursor: not-a
   white-space: nowrap;
 }
 .topbar-actions { gap: var(--space-xs); }
+.share-link {
+  min-height: 36px;
+  padding: 0 var(--space-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: var(--radius-pill);
+  color: var(--color-ink-2);
+  background: var(--color-paper-2);
+  font-size: 12px;
+}
+.share-link:hover { border-color: var(--color-accent); color: var(--color-ink); background: var(--color-paper-3); }
+.share-link svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .docs-link {
   min-height: 36px;
   padding: 0 var(--space-sm);
@@ -478,6 +493,7 @@ kbd {
   .topbar { min-height: 54px; padding-inline: var(--space-sm); }
   .brand-home { font-size: 13px; }
   .topbar-actions { gap: var(--space-2xs); }
+  .share-link { min-height: 34px; padding-inline: var(--space-xs); font-size: 11px; }
   .docs-link { min-height: 34px; padding-inline: var(--space-xs); font-size: 11px; }
   .preview-toolbar { min-height: 48px; padding-inline: var(--space-xs); }
   .preview-toolbar-leading { gap: var(--space-xs); }

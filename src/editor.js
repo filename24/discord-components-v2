@@ -3,18 +3,31 @@ import { highlightCode, serializePayload } from "./lib/code.js";
 import { clean, countComponents, findNode as findComponentNode, hydrate as hydrateComponents, validateComponents } from "./lib/component-tree.js";
 import { loadMessage, loadModal, loadModalMetadata, saveDraft } from "./lib/draft-storage.js";
 import { escapeHtml, markdownText } from "./lib/markdown.js";
+import { decodeShareState, encodeShareState } from "./lib/share-state.js";
 
 let currentLanguage = "json";
-let currentMode = "message";
+let sharedStateError = false;
+const initialSharedState = (() => {
+  const encoded = new URLSearchParams(window.location.search).get("state");
+  if (!encoded) return null;
+  try {
+    return decodeShareState(encoded);
+  } catch (error) {
+    console.warn("Could not load the shared playground state.", error);
+    sharedStateError = true;
+    return null;
+  }
+})();
+let currentMode = initialSharedState?.mode === "modal" ? "modal" : "message";
 let zoom = 100;
 let toastTimer;
 let draggingId = null;
 let dragHandled = false;
 let selectedId = null;
 let validationIssues = [];
-let model = loadMessage(uid);
-let modalModel = loadModal(uid);
-let modalMeta = loadModalMetadata();
+let model = initialSharedState ? hydrateComponents(initialSharedState.message, uid) : loadMessage(uid);
+let modalModel = initialSharedState ? hydrateComponents(initialSharedState.modal, uid) : loadModal(uid);
+let modalMeta = initialSharedState?.modalMeta || loadModalMetadata();
 
 function hydrate(list) {
   return hydrateComponents(list, uid);
@@ -49,6 +62,18 @@ function save() {
     console.warn("Could not save this message in local storage.", error);
     showToast("Could not save locally. Your browser storage may be full.");
   }
+  updateShareUrl();
+}
+
+function updateShareUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.set("state", encodeShareState({
+    message: clean(model),
+    modal: clean(modalModel),
+    modalMeta,
+    mode: currentMode,
+  }));
+  window.history.replaceState(window.history.state, "", url);
 }
 
 function showToast(message) {
@@ -1091,10 +1116,17 @@ function duplicateSelected() {
 }
 
 function init() {
+  document.querySelectorAll(".mode-tab").forEach((tab) => {
+    const active = tab.dataset.mode === currentMode;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
   renderPalette();
   renderCanvas();
   renderProperties();
   renderCode();
+  if (sharedStateError) showToast("The shared link is invalid. Loaded your saved draft instead.");
+  updateShareUrl();
   document.querySelectorAll(".mode-tab").forEach((tab) => tab.addEventListener("click", () => {
     currentMode = tab.dataset.mode;
     selectedId = null;
@@ -1123,6 +1155,15 @@ function init() {
     try {
       await navigator.clipboard.writeText(serialize());
       showToast("Code copied to clipboard");
+    } catch (error) {
+      console.warn("Clipboard access was denied.", error);
+      showToast("Clipboard access is unavailable in this browser.");
+    }
+  });
+  document.getElementById("share-link").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast("Share link copied");
     } catch (error) {
       console.warn("Clipboard access was denied.", error);
       showToast("Clipboard access is unavailable in this browser.");
